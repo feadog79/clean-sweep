@@ -928,3 +928,30 @@ def test_spinbox_steppers_wheel_protection_and_step_lock(qapp, tmp_path) -> None
     finally:
         win.close()
         qapp.processEvents()
+
+
+def test_hovering_spectrum_with_long_overlay_context_does_not_widen_window(qapp, tmp_path) -> None:
+    """Long overlay text on cursor hover must elide instead of widening QMainWindow."""
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        win.resize(1280, 720)
+        win.show()
+        qapp.processEvents()
+        initial_w = win.width()
+        assert initial_w == 1280
+
+        long_ctx = (
+            "T-Band Ch 18 (Pittsburgh, 11 mi) | "
+            "TV Ch 18: WMBC-TV (3mi) | "
+            "UHF TV / Wireless Mic Band (Ch 14-36)"
+        )
+        win._on_cursor_moved(566.682, -86.8, long_ctx)
+        qapp.processEvents()
+
+        assert win.width() == 1280
+        assert win.minimumSizeHint().width() <= 1240
+        assert "566.682" in win._status_cursor.text()
+        assert long_ctx in win._status_cursor.toolTip()
+    finally:
+        win.close()
+        qapp.processEvents()

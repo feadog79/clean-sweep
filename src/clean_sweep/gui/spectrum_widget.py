@@ -320,6 +320,7 @@ class SpectrumWaterfallWidget(QWidget):
         # Top-right floating fixed-width cursor / peak readout with active trace badge
         self._cursor_readout = QLabel(self._spec_container)
         self._cursor_readout.setObjectName("plotCursorReadout")
+        self._cursor_readout.setWordWrap(True)
         self._cursor_readout.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._cursor_readout.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._set_idle_readout()
@@ -379,6 +380,8 @@ class SpectrumWaterfallWidget(QWidget):
         return super().eventFilter(watched, event)
 
     def _position_cursor_readout(self) -> None:
+        max_w = max(220, int(self._spec_container.width() * 0.55))
+        self._cursor_readout.setMaximumWidth(max_w)
         self._cursor_readout.adjustSize()
         margin_right = 16
         margin_top = 12

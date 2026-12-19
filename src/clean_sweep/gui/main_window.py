@@ -9,12 +9,13 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
     QFont,
+    QGuiApplication,
     QStandardItem,
     QStandardItemModel,
     QTextOption,
@@ -209,6 +210,43 @@ class _SelectableStatusLabel(QLabel):
         return True
 
 
+class _ElidedStatusLabel(QLabel):
+    """Status bar label that elides long text instead of widening the main window."""
+
+    def __init__(self, text: str = "", *, min_width: int = 80, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._full_text = text
+        self._min_w = max(40, int(min_width))
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(self._min_w)
+        self.setText(text)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(self._min_w, super().minimumSizeHint().height())
+
+    def setText(self, text: str) -> None:
+        self._full_text = str(text)
+        self.setToolTip(self._full_text)
+        self._apply_elided()
+
+    def text(self) -> str:
+        return self._full_text
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_elided()
+
+    def _apply_elided(self) -> None:
+        avail = self.width() - 4
+        if avail <= 20:
+            super().setText(self._full_text)
+            return
+        elided = self.fontMetrics().elidedText(
+            self._full_text, Qt.TextElideMode.ElideRight, avail
+        )
+        super().setText(elided)
+
+
 def _make_compact_combo() -> FocusWheelComboBox:
     """Create a wheel-protected combo box that expands without forcing horizontal overflow."""
     combo = FocusWheelComboBox()
@@ -270,7 +308,14 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(get_app_icon())
         self.setObjectName("mainWindow")
-        self.resize(1420, 900)
+        target_w, target_h = 1420, 900
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if avail.width() >= 1024 and avail.height() >= 680:
+                target_w = min(target_w, avail.width() - 16)
+                target_h = min(target_h, avail.height() - 16)
+        self.resize(target_w, target_h)
         apply_macos_dark_appearance()
         apply_window_dark_titlebar(self)
 
@@ -470,22 +515,24 @@ class MainWindow(QMainWindow):
 
         self._build_overlays_popover()
 
-        # Compact status bar at window bottom
+        # Compact status bar at window bottom (elided so long hover text never widens window)
         status_bar = QStatusBar()
         status_bar.setObjectName("mainStatusBar")
         self._status_bar_widget = status_bar
         self.setStatusBar(status_bar)
-        self._status_conn = QLabel("Not connected")
+        self._status_conn = _ElidedStatusLabel("Not connected", min_width=80)
         self._status_step_rbw = QLabel("Step: -- | RBW: 100 kHz")
         self._status_step_rbw.setProperty("mono", True)
+        self._status_step_rbw.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self._status_sweep = QLabel("Sweeps: 0")
         self._status_sweep.setProperty("mono", True)
-        self._status_time = QLabel("Measured: --")
+        self._status_sweep.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        self._status_time = _ElidedStatusLabel("Measured: --", min_width=90)
         self._status_time.setProperty("mono", True)
-        self._status_cursor = QLabel("Cursor: --")
+        self._status_cursor = _ElidedStatusLabel("Cursor: --", min_width=100)
         self._status_cursor.setProperty("mono", True)
-        status_bar.addWidget(self._status_conn, 2)
-        status_bar.addPermanentWidget(self._status_cursor)
+        status_bar.addWidget(self._status_conn, 1)
+        status_bar.addWidget(self._status_cursor, 2)
         status_bar.addPermanentWidget(self._status_step_rbw)
         status_bar.addPermanentWidget(self._status_time)
         status_bar.addPermanentWidget(self._status_sweep)

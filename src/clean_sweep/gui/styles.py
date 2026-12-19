@@ -622,6 +622,30 @@ QFrame#overlaysPopover QLabel {{
     color: {DARK.text_primary};
     font-size: 12px;
 }}
+QFrame#overlaysPopover QLabel#sectionHeader {{
+    color: {DARK.text_muted};
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+}}
+QFrame#overlaysPopover QLabel#overlayStatusBox {{
+    background-color: {DARK.bg_base};
+    border: 1px solid {DARK.divider};
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: {DARK.text_secondary};
+    font-size: 11px;
+    font-family: {_MONO_FONT};
+}}
+QFrame#overlaysPopover QLabel#inlineWarning {{
+    background-color: {DARK.warning_bg};
+    color: {DARK.warning};
+    border: none;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}}
 {_SHARED_CONTROL_RULES}
 {_spinbox_stepper_css("QFrame#overlaysPopover")}
 {_combobox_dropdown_css("QFrame#overlaysPopover")}

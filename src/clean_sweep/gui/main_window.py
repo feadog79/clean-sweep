@@ -189,6 +189,26 @@ MAX_IN_MEMORY_SWEEPS = 2000
 logger = logging.getLogger(__name__)
 
 
+class _SelectableStatusLabel(QLabel):
+    """Auto-sizing, mouse-selectable read-only status label matching QPlainTextEdit API."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
+    def setPlainText(self, text: str) -> None:
+        self.setText(text)
+
+    def toPlainText(self) -> str:
+        return self.text()
+
+    def isReadOnly(self) -> bool:
+        return True
+
+
 def _make_compact_combo() -> FocusWheelComboBox:
     """Create a wheel-protected combo box that expands without forcing horizontal overflow."""
     combo = FocusWheelComboBox()
@@ -1023,10 +1043,10 @@ class MainWindow(QMainWindow):
         """Create the floating Overlays popover containing US bands, ZIP lookup, TV, and T-Band controls."""
         pop = QFrame(self, Qt.WindowType.Popup)
         pop.setObjectName("overlaysPopover")
-        pop.setMinimumWidth(360)
+        pop.setMinimumWidth(380)
         layout = QVBoxLayout(pop)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
 
         header = QLabel("RF OVERLAYS (TV, T-BAND, US BANDS)")
         header.setObjectName("sectionHeader")
@@ -1084,7 +1104,6 @@ class MainWindow(QMainWindow):
         lptv_row = QHBoxLayout()
         lptv_row.setContentsMargins(20, 0, 0, 0)
         lptv_row.addWidget(self._chk_lptv)
-        lptv_row.addStretch(1)
         layout.addLayout(lptv_row)
 
         self._chk_tband = ToggleSwitch("Public Safety T-Band (Ch 14-20)")
@@ -1097,12 +1116,9 @@ class MainWindow(QMainWindow):
         self._chk_internal_spurs.toggled.connect(self._spectrum_widget.set_show_internal_spurs)
         layout.addWidget(self._chk_internal_spurs)
 
-        self._overlay_status_text = QPlainTextEdit(
+        self._overlay_status_text = _SelectableStatusLabel(
             "Enter a 5-digit US ZIP to load local FCC TV & T-Band data."
         )
-        self._overlay_status_text.setReadOnly(True)
-        self._overlay_status_text.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        self._overlay_status_text.setFixedHeight(86)
         self._overlay_status_text.setObjectName("overlayStatusBox")
         layout.addWidget(self._overlay_status_text)
 
@@ -1115,6 +1131,15 @@ class MainWindow(QMainWindow):
 
         pop.setStyleSheet(OVERLAYS_POPOVER_STYLESHEET)
         self._overlays_popover = pop
+
+    def _resize_overlays_popover(self) -> None:
+        self._overlays_popover.layout().activate()
+        self._overlays_popover.adjustSize()
+        if self._overlays_popover.isVisible():
+            btn_rect = self._overlays_btn.rect()
+            below_right = self._overlays_btn.mapToGlobal(QPoint(btn_rect.width(), btn_rect.height() + 4))
+            x = max(8, below_right.x() - self._overlays_popover.width())
+            self._overlays_popover.move(x, below_right.y())
 
     def _toggle_overlays_popover(self) -> None:
         if self._overlays_popover.isVisible():
@@ -2928,6 +2953,7 @@ class MainWindow(QMainWindow):
         zip_code = self._zip_edit.text().strip()
         if not zip_code:
             self._overlay_status_text.setPlainText("Enter a 5-digit US ZIP code first.")
+            self._resize_overlays_popover()
             return
         if self._overlay_worker is not None and self._overlay_worker.isRunning():
             return
@@ -2938,6 +2964,7 @@ class MainWindow(QMainWindow):
         self._overlay_status_text.setPlainText(
             f"Looking up FCC TV & T-Band within {radius:.0f} mi of {zip_code}..."
         )
+        self._resize_overlays_popover()
 
         worker = OverlayFetchWorker(
             zip_code,
@@ -2992,6 +3019,7 @@ class MainWindow(QMainWindow):
         else:
             self._tband_warning_label.setVisible(False)
             self._overlays_btn.setText("Overlays ▾")
+        self._resize_overlays_popover()
         self._update_rbw_and_step_display()
         self._mark_settings_dirty()
 
@@ -3021,6 +3049,7 @@ class MainWindow(QMainWindow):
         self._refresh_tv_btn.setEnabled(True)
         self._overlay_worker = None
         self._overlay_status_text.setPlainText(f"Lookup failed: {message}")
+        self._resize_overlays_popover()
 
     def _on_include_lptv_toggled(self, checked: bool) -> None:
         self._spectrum_widget.set_include_lptv(checked)

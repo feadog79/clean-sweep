@@ -654,7 +654,7 @@ class SpectrumWaterfallWidget(QWidget):
             vis = self._add_overlay_region(
                 start_mhz=lo_mhz,
                 stop_mhz=hi_mhz,
-                label_text=f"{label} (scan)",
+                label_text=label,
                 fill_rgba=DARK.tv_fill_rgba,
                 border_color=DARK.overlay_broadcast_border,
                 text_color=DARK.text_primary,

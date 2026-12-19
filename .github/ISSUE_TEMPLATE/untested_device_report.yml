@@ -1,0 +1,53 @@
+name: Untested device report
+description: Share test results for an untested tinySA model or RF Explorer unit
+labels: hardware-report
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing Clean Sweep on additional hardware.
+        Please attach a diagnostic zip from **Help > Save device diagnostic...** so profiles and parsers can be verified.
+  - type: input
+    id: model
+    attributes:
+      label: Analyzer model
+      placeholder: e.g. tinySA Ultra ZS405, tinySA Ultra+ ZS407, RF Explorer 6G Combo+
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      placeholder: e.g. tinySA4_v1.4-217 or 01.33
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and architecture
+      placeholder: e.g. macOS 27 (arm64) or Windows 11 (x64)
+    validations:
+      required: true
+  - type: dropdown
+    id: verify_result
+    attributes:
+      label: Did Device > Verify this unit pass?
+      options:
+        - Pass
+        - Fail
+        - Not run / Not applicable (RF Explorer)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Measured values and observations
+      placeholder: Include measured CAL frequency/level (if run), scan speed, and any quirks or errors.
+    validations:
+      required: true
+  - type: checkboxes
+    id: diagnostic
+    attributes:
+      label: Diagnostic bundle
+      options:
+        - label: I have attached a device diagnostic zip from Help > Save device diagnostic...

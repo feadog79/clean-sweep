@@ -1,0 +1,34 @@
+# Python / uv virtual environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+
+# Build & packaging outputs
+build/
+dist/
+
+# Logs & OS files
+logs/
+*.log
+.DS_Store
+Thumbs.db
+
+# Local app settings and captured/exported session files
+presets.json
+export_prefs.json
+unit_verifications.json
+internal_spurs.json
+*.jsonl
+*.jsonl.gz
+*.meta.json
+*.zip
+
+# Keep repository fixtures and brand artwork
+!tests/fixtures/**
+!assets/brand/**

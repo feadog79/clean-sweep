@@ -1,0 +1,13 @@
+{
+  "has_blocks": false,
+  "blocks": [],
+  "warnings": [
+    {
+      "code": "non_tv_edge_jump",
+      "severity": "warning",
+      "title": "Sudden signal step in the scan",
+      "detail": "Baseline level shifted persistently near 454.55 MHz (-6.8 dB), 460.35 MHz (+25.0 dB), 464.85 MHz (-14.2 dB) (+3 more). Glance at the trace before importing to make sure it is a real signal and not a scan glitch."
+    }
+  ],
+  "boundaries": []
+}

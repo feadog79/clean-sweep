@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Clean Sweep
+labels: bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please attach a privacy-safe device diagnostic zip if this involves hardware.
+        Generate it from **Help > Save device diagnostic...** (contains version/info strings, raw dumps, and CAL results only, with no personal files or paths).
+  - type: input
+    id: app_version
+    attributes:
+      label: Clean Sweep version
+      placeholder: e.g. 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and architecture
+      placeholder: e.g. macOS 27 (Apple Silicon arm64) or Windows 11 (x64)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Analyzer model and firmware
+      placeholder: e.g. tinySA Ultra+ ZS406, tinySA4_v1.4-217 (or Simulated)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect device...
+        2. Select preset...
+        3. Click...
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs. actual behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: diagnostic
+    attributes:
+      label: Diagnostic bundle
+      options:
+        - label: I have attached (or can attach) a device diagnostic zip from Help > Save device diagnostic...

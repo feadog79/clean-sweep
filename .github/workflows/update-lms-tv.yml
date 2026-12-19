@@ -1,0 +1,73 @@
+name: update-lms-tv
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  check-pages:
+    name: Check Repository Visibility and Pages
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.probe.outputs.ready }}
+    steps:
+      - name: Detect private repository or disabled GitHub Pages
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          if [ "${REPO_PRIVATE}" = "true" ]; then
+            echo "::notice::Skipping update-lms-tv: repository is private. Make the repo public, enable GitHub Pages (Source: GitHub Actions), and re-run update-lms-tv."
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if ! gh api "repos/${REPO_FULL}/pages" >/dev/null 2>&1; then
+            echo "::notice::Skipping update-lms-tv: GitHub Pages is not enabled yet. Enable Settings > Pages > Source: GitHub Actions and re-run update-lms-tv."
+            echo "ready=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "ready=true" >> "${GITHUB_OUTPUT}"
+
+  build-dataset:
+    name: Build FCC LMS TV Dataset
+    needs: check-pages
+    if: needs.check-pages.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build compact tv_stations.json.gz from FCC LMS
+        run: python3 scripts/build_lms_tv_dataset.py --out-dir _site
+
+      - name: Validate generated dataset
+        run: python3 packaging/check_lms_dataset.py --file _site/tv_stations.json.gz --max-age-days 14
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: build-dataset
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy dataset to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

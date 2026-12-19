@@ -33,6 +33,15 @@ from clean_sweep.overlays.bands import (
     find_tband_warnings,
     tv_channel_to_mhz,
 )
+from clean_sweep.overlays.lms_dataset import (
+    LMS_DATASET_URL,
+    LMS_MAX_AGE_DAYS,
+    LMS_REFRESH_DAYS,
+    LmsDataset,
+    is_lms_source_date_fresh,
+    parse_lms_dataset_bytes,
+    query_lms_stations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +112,13 @@ class TvStation:
     erp_kw: float | None
     start_mhz: float
     stop_mhz: float
+    facility_id: int | None = None
+    haat_m: float | None = None
+    status: str = "LIC"
+
+    @property
+    def is_silent(self) -> bool:
+        return self.status.upper() == "LICSL"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -118,6 +134,9 @@ class TvStation:
             "erp_kw": self.erp_kw,
             "start_mhz": self.start_mhz,
             "stop_mhz": self.stop_mhz,
+            "facility_id": self.facility_id,
+            "haat_m": self.haat_m,
+            "status": self.status,
         }
 
     @classmethod
@@ -135,6 +154,9 @@ class TvStation:
             erp_kw=None if data.get("erp_kw") is None else float(data["erp_kw"]),
             start_mhz=float(data["start_mhz"]),
             stop_mhz=float(data["stop_mhz"]),
+            facility_id=None if data.get("facility_id") is None else int(data["facility_id"]),
+            haat_m=None if data.get("haat_m") is None else float(data["haat_m"]),
+            status=str(data.get("status", "LIC")).upper(),
         )
 
 
@@ -149,6 +171,8 @@ class LocalRfLookupResult:
     tband_matches: tuple[TBandMatch, ...]
     from_cache: bool = False
     warning_message: str = ""
+    source_label: str = ""
+    data_date: str = ""
 
 
 def default_tv_cache_dir() -> Path:
@@ -531,6 +555,101 @@ def _load_cached_result(
         return None
 
 
+def _lms_cache_path(cache_dir: Path) -> Path:
+    return cache_dir / "lms_tv_stations.json.gz"
+
+
+def _lms_meta_path(cache_dir: Path) -> Path:
+    return cache_dir / "lms_tv_stations.meta.json"
+
+
+def _load_cached_lms_dataset(cache_dir: Path) -> tuple[LmsDataset, datetime | None] | None:
+    ds_path = _lms_cache_path(cache_dir)
+    if not ds_path.exists():
+        return None
+    try:
+        ds = parse_lms_dataset_bytes(ds_path.read_bytes())
+    except Exception as exc:
+        logger.warning("Ignoring invalid cached LMS dataset %s: %s", ds_path, exc)
+        return None
+    downloaded_dt: datetime | None = None
+    meta_path = _lms_meta_path(cache_dir)
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            downloaded_dt = _parse_utc_datetime(str(meta.get("downloaded_at_utc", "")))
+        except Exception:
+            downloaded_dt = None
+    if downloaded_dt is None:
+        downloaded_dt = _parse_utc_datetime(ds.generated_at_utc)
+    return ds, downloaded_dt
+
+
+def _load_or_refresh_lms_dataset(
+    cache_dir: Path,
+    *,
+    force_refresh: bool,
+    now_dt: datetime,
+    lms_url: str | None,
+    lms_refresh_days: int,
+    lms_max_age_days: int,
+    fetch_fn: Callable[[str, str], tuple[bytes, int]],
+) -> tuple[LmsDataset | None, bool, bool]:
+    """Return `(dataset, is_fresh_under_max_age, from_cache)`.
+
+    Never raises on LMS download errors so the lookup cleanly falls through to TV Query.
+    """
+    cached = _load_cached_lms_dataset(cache_dir)
+    cached_ds: LmsDataset | None = cached[0] if cached is not None else None
+    downloaded_dt: datetime | None = cached[1] if cached is not None else None
+
+    needs_download = bool(
+        lms_url
+        and (
+            force_refresh
+            or cached_ds is None
+            or downloaded_dt is None
+            or (now_dt - downloaded_dt) > timedelta(days=max(0, int(lms_refresh_days)))
+        )
+    )
+
+    if needs_download and lms_url:
+        try:
+            raw_bytes, _status = fetch_fn(lms_url, "FCC LMS dataset")
+            fresh_ds = parse_lms_dataset_bytes(raw_bytes)
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                _lms_cache_path(cache_dir).write_bytes(raw_bytes)
+                _lms_meta_path(cache_dir).write_text(
+                    dumps_json(
+                        {
+                            "schema_version": 1,
+                            "downloaded_at_utc": now_dt.isoformat(),
+                            "source_date": fresh_ds.source_date,
+                        },
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+            except OSError:
+                pass
+            is_fresh = is_lms_source_date_fresh(
+                fresh_ds.source_date, max_age_days=lms_max_age_days, now_utc=now_dt
+            )
+            return fresh_ds, is_fresh, False
+        except Exception as exc:
+            logger.info("LMS TV dataset unavailable (%s); falling through to next source.", exc)
+
+    if cached_ds is None:
+        return None, False, False
+
+    is_fresh = is_lms_source_date_fresh(
+        cached_ds.source_date, max_age_days=lms_max_age_days, now_utc=now_dt
+    )
+    return cached_ds, is_fresh, True
+
+
 def lookup_local_rf(
     zip_code: str,
     *,
@@ -540,9 +659,16 @@ def lookup_local_rf(
     http_getter: Callable[[str], bytes] | None = None,
     max_cache_age_days: int = TV_CACHE_MAX_AGE_DAYS,
     now_utc: datetime | None = None,
+    lms_url: str | None = LMS_DATASET_URL,
+    lms_max_age_days: int = LMS_MAX_AGE_DAYS,
+    lms_refresh_days: int = LMS_REFRESH_DAYS,
 ) -> LocalRfLookupResult:
-    """Resolve a US ZIP code, fetch active FCC TV stations within `radius_miles`,
-    compute 47 CFR § 90.303 Public Safety T-Band warnings (within 50 miles), and cache to disk.
+    """Resolve a US ZIP code and return local TV stations + offline T-Band warnings.
+
+    Source order:
+      1. FCC LMS dataset (if present and `source_date` is under 30 days old).
+      2. Live FCC TV Query (or fresh <30d ZIP TVQ cache when not force-refreshing).
+      3. Last-good cached data (most recent valid LMS or TV Query cache).
     """
     norm_zip = normalize_zip_code(zip_code)
     radius_mi = max(5.0, min(150.0, float(radius_miles)))
@@ -550,17 +676,11 @@ def lookup_local_rf(
     cache_path = _cache_file_for(c_dir, norm_zip, radius_mi)
     now_dt = now_utc.astimezone(timezone.utc) if now_utc is not None else datetime.now(timezone.utc)
 
-    cached_entry = _load_cached_result(cache_path, radius_mi, max_cache_age_days, now_dt)
-    stale_result: LocalRfLookupResult | None = None
-    if cached_entry is not None:
-        cached_result, is_fresh = cached_entry
-        if not force_refresh and is_fresh:
-            return cached_result
-        stale_result = cached_result
-
-    def _stale_fallback_warning() -> str:
-        assert stale_result is not None
-        return f"TV data from {_format_cache_date(stale_result.fetched_at_utc)}; FCC lookup currently unavailable."
+    tvq_cached_entry = _load_cached_result(cache_path, radius_mi, max_cache_age_days, now_dt)
+    tvq_cached_result: LocalRfLookupResult | None = (
+        tvq_cached_entry[0] if tvq_cached_entry is not None else None
+    )
+    tvq_cache_fresh = bool(tvq_cached_entry[1]) if tvq_cached_entry is not None else False
 
     def _fetch(url: str, label: str) -> tuple[bytes, int]:
         if http_getter is not None:
@@ -576,7 +696,22 @@ def lookup_local_rf(
                 raise
         return _http_get_with_status(url, label=label)
 
-    # 1. Geocode ZIP -> lat/lon (Zippopotam primary, US Census TIGERweb ZCTA automatic fallback)
+    # 1. Resolve ZIP -> lat/lon (reuse cached location if geocoding fails offline)
+    location: ZipLocation | None = None
+    if not force_refresh and tvq_cached_result is not None and tvq_cache_fresh and not lms_url:
+        # Preserve pure TVQ offline cache hit when LMS is explicitly disabled
+        cached_date = _format_cache_date(tvq_cached_result.fetched_at_utc)
+        return LocalRfLookupResult(
+            location=tvq_cached_result.location,
+            radius_miles=radius_mi,
+            fetched_at_utc=tvq_cached_result.fetched_at_utc,
+            stations=tvq_cached_result.stations,
+            tband_matches=tvq_cached_result.tband_matches,
+            from_cache=True,
+            source_label=f"FCC TV Query (cached, {cached_date})",
+            data_date=cached_date,
+        )
+
     zip_url = f"https://api.zippopotam.us/us/{norm_zip}"
     try:
         zip_bytes, _zip_status = _fetch(zip_url, f"ZIP {norm_zip} lookup")
@@ -589,24 +724,55 @@ def lookup_local_rf(
             )
             location = parse_census_zcta_json(census_bytes, norm_zip)
         except OverlayLookupError as fallback_exc:
-            if stale_result is not None:
-                return LocalRfLookupResult(
-                    location=stale_result.location,
-                    radius_miles=radius_mi,
-                    fetched_at_utc=stale_result.fetched_at_utc,
-                    stations=stale_result.stations,
-                    tband_matches=stale_result.tband_matches,
-                    from_cache=True,
-                    warning_message=_stale_fallback_warning(),
-                )
-            raise OverlayLookupError(
-                f"Could not resolve ZIP {norm_zip}. Primary: {primary_exc} Fallback: {fallback_exc}"
-            ) from fallback_exc
+            if tvq_cached_result is not None:
+                location = tvq_cached_result.location
+            else:
+                raise OverlayLookupError(
+                    f"Could not resolve ZIP {norm_zip}. Primary: {primary_exc} Fallback: {fallback_exc}"
+                ) from fallback_exc
 
     # 2. Check 11 US T-Band Public Safety LMR metro areas (50-mile radius, always offline)
     tband = tuple(find_tband_warnings(location.latitude, location.longitude, radius_miles=50.0))
 
-    # 3. Query official FCC TV Query for all active licensed stations (DTV, DTS, DCA, LPTV)
+    # 3. Source 1: FCC LMS dataset (download/refresh weekly; use if source_date < 30 days old)
+    lms_ds, lms_is_fresh, lms_from_cache = _load_or_refresh_lms_dataset(
+        c_dir,
+        force_refresh=force_refresh,
+        now_dt=now_dt,
+        lms_url=lms_url,
+        lms_refresh_days=lms_refresh_days,
+        lms_max_age_days=lms_max_age_days,
+        fetch_fn=_fetch,
+    )
+    if lms_ds is not None and lms_is_fresh:
+        lms_stations = tuple(
+            query_lms_stations(lms_ds, location.latitude, location.longitude, radius_mi)
+        )
+        return LocalRfLookupResult(
+            location=location,
+            radius_miles=radius_mi,
+            fetched_at_utc=lms_ds.generated_at_utc or lms_ds.source_date,
+            stations=lms_stations,
+            tband_matches=tband,
+            from_cache=lms_from_cache,
+            source_label=f"FCC LMS, {lms_ds.source_date}",
+            data_date=lms_ds.source_date,
+        )
+
+    # 4. Source 2: Live FCC TV Query (or fresh TVQ cache when not force-refreshing)
+    if not force_refresh and tvq_cached_result is not None and tvq_cache_fresh:
+        cached_date = _format_cache_date(tvq_cached_result.fetched_at_utc)
+        return LocalRfLookupResult(
+            location=location,
+            radius_miles=radius_mi,
+            fetched_at_utc=tvq_cached_result.fetched_at_utc,
+            stations=tvq_cached_result.stations,
+            tband_matches=tband,
+            from_cache=True,
+            source_label=f"FCC TV Query (cached, {cached_date})",
+            data_date=cached_date,
+        )
+
     tvq_url = build_fcc_tvq_url(location.latitude, location.longitude, radius_mi)
     try:
         tvq_bytes, tvq_status = _fetch(tvq_url, "FCC TV Query")
@@ -619,49 +785,89 @@ def lookup_local_rf(
                 http_status=tvq_status,
             )
         )
-    except OverlayLookupError:
-        if stale_result is not None:
-            return LocalRfLookupResult(
-                location=stale_result.location,
-                radius_miles=radius_mi,
-                fetched_at_utc=stale_result.fetched_at_utc,
-                stations=stale_result.stations,
-                tband_matches=stale_result.tband_matches,
-                from_cache=True,
-                warning_message=_stale_fallback_warning(),
-            )
+        fetched_at = now_dt.isoformat()
+        data_date = now_dt.strftime("%Y-%m-%d")
+        try:
+            c_dir.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "schema_version": 1,
+                "fetched_at_utc": fetched_at,
+                "radius_miles": radius_mi,
+                "valid_tvq": True,
+                "location": location.to_dict(),
+                "stations": [s.to_dict() for s in stations],
+            }
+            cache_path.write_text(dumps_json(payload, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            pass
         return LocalRfLookupResult(
             location=location,
             radius_miles=radius_mi,
-            fetched_at_utc="",
-            stations=(),
+            fetched_at_utc=fetched_at,
+            stations=stations,
             tband_matches=tband,
             from_cache=False,
-            warning_message="FCC lookup currently unavailable. T-Band warnings loaded; try again later.",
+            source_label="FCC TV Query (live)",
+            data_date=data_date,
+        )
+    except OverlayLookupError:
+        pass
+
+    # 5. Source 3: Last-good cache (pick most recent valid cache between LMS and TV Query)
+    candidates: list[tuple[str, LocalRfLookupResult]] = []
+    if lms_ds is not None:
+        lms_date = lms_ds.source_date
+        lms_stations = tuple(
+            query_lms_stations(lms_ds, location.latitude, location.longitude, radius_mi)
+        )
+        candidates.append(
+            (
+                lms_date,
+                LocalRfLookupResult(
+                    location=location,
+                    radius_miles=radius_mi,
+                    fetched_at_utc=lms_ds.generated_at_utc or lms_date,
+                    stations=lms_stations,
+                    tband_matches=tband,
+                    from_cache=True,
+                    warning_message=f"TV data from {lms_date}; FCC lookup currently unavailable.",
+                    source_label=f"FCC LMS (cached, {lms_date})",
+                    data_date=lms_date,
+                ),
+            )
+        )
+    if tvq_cached_result is not None:
+        tvq_date = _format_cache_date(tvq_cached_result.fetched_at_utc)
+        sort_key = tvq_date if tvq_date != "unknown date" else "0000-00-00"
+        candidates.append(
+            (
+                sort_key,
+                LocalRfLookupResult(
+                    location=tvq_cached_result.location,
+                    radius_miles=radius_mi,
+                    fetched_at_utc=tvq_cached_result.fetched_at_utc,
+                    stations=tvq_cached_result.stations,
+                    tband_matches=tband,
+                    from_cache=True,
+                    warning_message=f"TV data from {tvq_date}; FCC lookup currently unavailable.",
+                    source_label=f"FCC TV Query (cached, {tvq_date})",
+                    data_date=tvq_date,
+                ),
+            )
         )
 
-    fetched_at = now_dt.isoformat()
-
-    # 4. Persist ONLY verified well-formed TVQ responses to local cache
-    try:
-        c_dir.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "schema_version": 1,
-            "fetched_at_utc": fetched_at,
-            "radius_miles": radius_mi,
-            "valid_tvq": True,
-            "location": location.to_dict(),
-            "stations": [s.to_dict() for s in stations],
-        }
-        cache_path.write_text(dumps_json(payload, indent=2) + "\n", encoding="utf-8")
-    except OSError:
-        pass
+    if candidates:
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        return candidates[0][1]
 
     return LocalRfLookupResult(
         location=location,
         radius_miles=radius_mi,
-        fetched_at_utc=fetched_at,
-        stations=stations,
+        fetched_at_utc="",
+        stations=(),
         tband_matches=tband,
         from_cache=False,
+        warning_message="FCC lookup currently unavailable. T-Band warnings loaded; try again later.",
+        source_label="Unavailable (T-Band only)",
+        data_date="",
     )

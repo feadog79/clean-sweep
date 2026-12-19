@@ -34,6 +34,7 @@ from clean_sweep.export_wwb import (
     run_pre_export_sanity_checks,
 )
 from clean_sweep.models import DeviceInfo, Sweep
+from clean_sweep.overlays.fcc_tv import TvStation
 from clean_sweep.platform_utils import ui_font_families
 from clean_sweep.presets import ScanPreset
 from clean_sweep.signal_list import detect_signals
@@ -319,6 +320,7 @@ def export_survey_report_pdf(
     include_waterfall: bool = False,
     app_version: str = __version__,
     internal_spurs: Sequence[InternalSpur] = (),
+    tv_stations: Sequence[TvStation] = (),
     is_simulated: bool | None = None,
 ) -> SurveyReportExportResult:
     """Write a compact 1-page (or 2-page with waterfall) Survey Report PDF."""
@@ -341,8 +343,14 @@ def export_survey_report_pdf(
         threshold_db=signal_threshold_db,
         preset=preset,
         internal_spurs=internal_spurs,
+        tv_stations=tv_stations,
     )
     top_signals = signals[:15]
+    omitted_silent = [
+        sig.channel_label
+        for sig in signals[15:]
+        if "licensed, silent" in sig.channel_label
+    ]
 
     latest = sweeps[-1]
     freqs = np.asarray(latest.frequencies_hz, dtype=np.float64)
@@ -596,6 +604,17 @@ def export_survey_report_pdf(
                 painter.drawText(QRectF(cx + 6, y, cw - 12, data_row_h), align | Qt.AlignmentFlag.AlignVCenter, val)
                 cx += cw
             y += data_row_h
+
+        if omitted_silent:
+            y += 6.0
+            painter.setFont(_pdf_font(8))
+            painter.setPen(QColor("#475569"))
+            note = "Additional silent channels in span: " + "; ".join(omitted_silent[:6])
+            painter.drawText(
+                QRectF(0, y, page_w, 18),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                note,
+            )
 
         _draw_footer(
             painter,

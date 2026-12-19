@@ -609,15 +609,22 @@ class SpectrumWaterfallWidget(QWidget):
 
         for rf_ch, group in sorted(by_channel.items()):
             has_full = any(s.is_full_power for s in group)
+            all_silent = all(s.is_silent for s in group)
             primary = group[0]
-            label_text = f"Ch {rf_ch}" if has_full else f"Ch {rf_ch} LP"
-
-            if has_full:
+            if all_silent:
+                label_text = f"Ch {rf_ch} (silent)" if has_full else f"Ch {rf_ch} LP (silent)"
+                fill = (148, 163, 184, 14)
+                border = "#64748b"
+                text_color = "#94a3b8"
+                style = Qt.PenStyle.DotLine
+            elif has_full:
+                label_text = f"Ch {rf_ch}"
                 fill = (251, 146, 60, 22)
                 border = "#c2410c"
                 text_color = "#fdba74"
                 style = Qt.PenStyle.DotLine
             else:
+                label_text = f"Ch {rf_ch} LP"
                 fill = (167, 139, 250, 20)
                 border = "#7c3aed"
                 text_color = "#ddd6fe"
@@ -901,7 +908,7 @@ class SpectrumWaterfallWidget(QWidget):
             if hits:
                 ch = hits[0].rf_channel
                 names = ", ".join(
-                    f"{s.call_sign} ({s.distance_mi:.0f}mi{'' if s.is_full_power else ' LP'})"
+                    f"{s.call_sign} ({s.distance_mi:.0f}mi{'' if s.is_full_power else ' LP'}{', silent' if s.is_silent else ''})"
                     for s in hits[:2]
                 )
                 more = f" +{len(hits) - 2}" if len(hits) > 2 else ""

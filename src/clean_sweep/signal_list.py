@@ -13,6 +13,7 @@ import numpy as np
 from clean_sweep.devices.spurs import InternalSpur, match_internal_spur
 from clean_sweep.export_wwb import AggregationMode, aggregate_sweeps
 from clean_sweep.models import Sweep, coerce_enum
+from clean_sweep.overlays.fcc_tv import TvStation
 from clean_sweep.presets import ScanPreset
 
 
@@ -106,6 +107,7 @@ def detect_signals(
     threshold_db: float = 10.0,
     preset: ScanPreset | None = None,
     internal_spurs: Sequence[InternalSpur] = (),
+    tv_stations: Sequence[TvStation] = (),
 ) -> tuple[list[DetectedSignal], float]:
     """Detect signals above `(estimated_noise_floor + threshold_db)` and sort strongest first.
 
@@ -129,22 +131,20 @@ def detect_signals(
     step_khz = float(np.median(np.diff(freqs_hz))) / 1e3 if freqs_hz.size >= 2 else 100.0
 
     above_idx = np.where(amps_dbm > cutoff_dbm)[0]
-    if above_idx.size == 0:
-        return [], noise_floor_dbm
-
     # Group contiguous above-threshold bins, merging gaps of <= 1 bin
     runs: list[tuple[int, int]] = []
-    run_start = int(above_idx[0])
-    run_end = int(above_idx[0])
-    for raw_i in above_idx[1:]:
-        idx = int(raw_i)
-        if idx - run_end <= 2:  # Gap of 0 or 1 bin merges
-            run_end = idx
-        else:
-            runs.append((run_start, run_end))
-            run_start = idx
-            run_end = idx
-    runs.append((run_start, run_end))
+    if above_idx.size > 0:
+        run_start = int(above_idx[0])
+        run_end = int(above_idx[0])
+        for raw_i in above_idx[1:]:
+            idx = int(raw_i)
+            if idx - run_end <= 2:  # Gap of 0 or 1 bin merges
+                run_end = idx
+            else:
+                runs.append((run_start, run_end))
+                run_start = idx
+                run_end = idx
+        runs.append((run_start, run_end))
 
     multi_sweep = len(sweeps) > 1
     aligned_sweeps: list[tuple[float, np.ndarray]] = []
@@ -158,6 +158,16 @@ def detect_signals(
                 aligned_sweeps.append((float(sw.timestamp), np.interp(freqs_hz, sw_f, sw_a)))
 
     signals: list[DetectedSignal] = []
+    silent_channels: dict[int, list[TvStation]] = {}
+    if tv_stations:
+        by_ch: dict[int, list[TvStation]] = {}
+        for st in tv_stations:
+            by_ch.setdefault(st.rf_channel, []).append(st)
+        for ch, group in by_ch.items():
+            if all(st.is_silent for st in group):
+                silent_channels[ch] = group
+
+    matched_silent_channels: set[int] = set()
     for s_idx, e_idx in runs:
         seg_amps = amps_dbm[s_idx : e_idx + 1]
         local_peak = int(np.argmax(seg_amps))
@@ -180,6 +190,19 @@ def detect_signals(
                 stop_mhz=stop_mhz,
                 step_khz=step_khz,
             )
+
+        if silent_channels:
+            for ch, group in silent_channels.items():
+                lo_mhz = group[0].start_mhz
+                hi_mhz = group[0].stop_mhz
+                if lo_mhz <= peak_mhz <= hi_mhz:
+                    matched_silent_channels.add(ch)
+                    if "licensed, silent" not in channel_label:
+                        if channel_label:
+                            channel_label = f"{channel_label} (licensed, silent)"
+                        else:
+                            channel_label = f"TV {ch} (licensed, silent)"
+                    break
 
         presence_pct: float | None = None
         first_seen = ""
@@ -210,6 +233,40 @@ def detect_signals(
             )
         )
 
+    # Include quiet licensed-silent channels inside the scan span so missing carriers are explained
+    if silent_channels and freqs_hz.size > 0:
+        span_lo_mhz = float(freqs_hz[0]) / 1e6
+        span_hi_mhz = float(freqs_hz[-1]) / 1e6
+        for ch, group in sorted(silent_channels.items()):
+            if ch in matched_silent_channels:
+                continue
+            ch_lo = group[0].start_mhz
+            ch_hi = group[0].stop_mhz
+            overlap = min(span_hi_mhz, ch_hi) - max(span_lo_mhz, ch_lo)
+            if overlap < 0.5 * (ch_hi - ch_lo):
+                continue
+            mask = (freqs_hz >= ch_lo * 1e6) & (freqs_hz <= ch_hi * 1e6)
+            if not np.any(mask):
+                continue
+            ch_freqs = freqs_hz[mask]
+            ch_amps = amps_dbm[mask]
+            pk_i = int(np.argmax(ch_amps))
+            calls = ", ".join(sorted({s.call_sign for s in group}))
+            signals.append(
+                DetectedSignal(
+                    center_mhz=0.5 * (ch_lo + ch_hi),
+                    peak_mhz=float(ch_freqs[pk_i]) / 1e6,
+                    peak_dbm=float(ch_amps[pk_i]),
+                    width_khz=0.0,
+                    channel_label=f"TV {ch} {calls} (licensed, silent)",
+                    presence_pct=0.0 if multi_sweep else None,
+                    first_seen="",
+                    last_seen="",
+                    start_mhz=ch_lo,
+                    stop_mhz=ch_hi,
+                )
+            )
+
     signals.sort(key=lambda sig: sig.peak_dbm, reverse=True)
     return signals, noise_floor_dbm
 
@@ -222,6 +279,7 @@ def export_sweeps_to_signal_list_csv(
     threshold_db: float = 10.0,
     preset: ScanPreset | None = None,
     internal_spurs: Sequence[InternalSpur] = (),
+    tv_stations: Sequence[TvStation] = (),
 ) -> SignalListExportResult:
     """Detect signals and write them to a Signal List CSV sorted strongest first."""
     if not sweeps:
@@ -233,6 +291,7 @@ def export_sweeps_to_signal_list_csv(
         threshold_db=threshold_db,
         preset=preset,
         internal_spurs=internal_spurs,
+        tv_stations=tv_stations,
     )
 
     out_path = Path(output_path)

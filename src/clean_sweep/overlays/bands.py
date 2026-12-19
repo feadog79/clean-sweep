@@ -95,6 +95,16 @@ def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float
     return 2.0 * earth_radius_mi * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
+def initial_bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Initial compass bearing in degrees [0.0, 360.0) from point 1 to point 2."""
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    dlambda = math.radians(lon2 - lon1)
+    y = math.sin(dlambda) * math.cos(phi2)
+    x = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(dlambda)
+    return (math.degrees(math.atan2(y, x)) + 360.0) % 360.0
+
+
 # Authoritative 11 active US T-Band metro areas under 47 CFR § 90.303
 # (UHF TV Channels 14–20 shared with Public Safety / Land Mobile Radio within 50 miles)
 US_TBAND_METROS: tuple[TBandMetro, ...] = (

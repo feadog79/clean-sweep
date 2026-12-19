@@ -284,6 +284,7 @@ class MainWindow(QMainWindow):
         self._diag_worker: DiagnosticCaptureWorker | None = None
         self._pending_diag_path: Path | None = None
         self._last_overlay_result: LocalRfLookupResult | None = None
+        self._logged_tv_source_this_session: bool = False
         self._recorder: SessionRecorder | None = None
         self._replay_path: Path | None = None
         self._preset_store = preset_store or PresetStore()
@@ -1072,7 +1073,7 @@ class MainWindow(QMainWindow):
         self._chk_detected_tv.toggled.connect(self._spectrum_widget.set_show_detected_tv)
         layout.addWidget(self._chk_detected_tv)
 
-        self._chk_tv_overlay = ToggleSwitch("FCC TV database (may be out of date)")
+        self._chk_tv_overlay = ToggleSwitch("FCC TV database")
         self._chk_tv_overlay.setChecked(True)
         self._chk_tv_overlay.toggled.connect(self._spectrum_widget.set_show_tv_stations)
         layout.addWidget(self._chk_tv_overlay)
@@ -1101,7 +1102,7 @@ class MainWindow(QMainWindow):
         )
         self._overlay_status_text.setReadOnly(True)
         self._overlay_status_text.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        self._overlay_status_text.setFixedHeight(74)
+        self._overlay_status_text.setFixedHeight(86)
         self._overlay_status_text.setObjectName("overlayStatusBox")
         layout.addWidget(self._overlay_status_text)
 
@@ -2964,10 +2965,14 @@ class MainWindow(QMainWindow):
 
         full_count = sum(1 for s in result.stations if s.is_full_power)
         lptv_count = len(result.stations) - full_count
-        cache_tag = "cached" if result.from_cache else "FCC live"
+        source_text = result.source_label or ("cached" if result.from_cache else "FCC TV Query (live)")
+        if not self._logged_tv_source_this_session:
+            logger.info("Active TV data source: %s", source_text)
+            self._logged_tv_source_this_session = True
         loc = result.location
         lines = [
-            f"{loc.place_name}, {loc.state} ({loc.zip_code}), {result.radius_miles:.0f} mi [{cache_tag}]",
+            f"{loc.place_name}, {loc.state} ({loc.zip_code}), {result.radius_miles:.0f} mi",
+            f"Source: {source_text}",
             f"Full-power TV: {full_count}  |  LPTV/Class A: {lptv_count}",
         ]
         if result.warning_message:
@@ -3503,6 +3508,7 @@ class MainWindow(QMainWindow):
                     waterfall_pixmap=wf_pix,
                     include_waterfall=choice.include_waterfall,
                     internal_spurs=self._active_internal_spurs,
+                    tv_stations=self._last_overlay_result.stations if self._last_overlay_result is not None else (),
                     is_simulated=is_sim,
                 )
                 if is_sim:
@@ -3566,6 +3572,7 @@ class MainWindow(QMainWindow):
                     threshold_db=choice.signal_threshold_db,
                     preset=self._active_preset,
                     internal_spurs=self._active_internal_spurs,
+                    tv_stations=self._last_overlay_result.stations if self._last_overlay_result is not None else (),
                 )
                 if is_sim:
                     latest_s = sweeps_snapshot[-1]

@@ -177,6 +177,12 @@ jobs:
       (needs.build-macos-intel.result == 'success' || needs.build-macos-intel.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify live LMS TV dataset on GitHub Pages
+        run: python3 packaging/check_lms_dataset.py --max-age-days 14
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:

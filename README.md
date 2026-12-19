@@ -13,6 +13,26 @@ Real-time RF spectrum capture, verification, recording, and coordination export 
 - **Simulated mode safeguards**: Simulated scans cannot be exported as Coordination CSV or WSM CSV. Other exports are clearly tagged `SIMULATED` in the filename, PDF/PNG header, and `.meta.json` sidecar.
 - **Input safety**: The tinySA maximum safe input is **+10 dBm**. Always check amplified antenna distribution outputs and keep attenuation fixed during recordings. Use a DC block on RF Explorer inputs if bias power may be present.
 
+## Installing
+
+Release builds are **unsigned** during the beta, so macOS and Windows will display an unrecognized-developer warning on first launch.
+
+### macOS (Apple Silicon and Intel)
+1. Download the matching `.dmg` (`arm64` for Apple Silicon, `x86_64` for Intel), open it, and drag **Clean Sweep** into **Applications**.
+2. Try launching **Clean Sweep** once from **Applications**, then open **System Settings > Privacy & Security** and click **Open Anyway**.
+3. Only if macOS says the app "is damaged" and does not show **Open Anyway**, run:
+   ```bash
+   xattr -cr "/Applications/Clean Sweep.app"
+   ```
+   This removes the downloaded quarantine flag so macOS will open the unsigned app.
+
+Intel macOS builds are produced in CI when a runner is available, or locally on an Intel Mac using `./packaging/build_macos_intel.sh`.
+
+### Windows (x64)
+1. Run the installer (`Clean-Sweep-<version>-windows-x64-setup.exe`) or extract the portable `.zip` and run `Clean Sweep.exe`.
+2. If Windows SmartScreen appears, click **More info**, then click **Run anyway**.
+3. Uninstalling keeps your saved presets, settings, and logs in `%LOCALAPPDATA%\Clean Sweep`.
+
 ## Running from source
 
 ```bash

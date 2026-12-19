@@ -80,7 +80,7 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch="arm64" if sys.platform == "darwin" else None,
+    target_arch=None,
     **exe_kwargs,
 )
 

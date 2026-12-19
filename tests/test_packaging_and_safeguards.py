@@ -266,3 +266,52 @@ def test_schema_version_accepts_older_and_rejects_newer(tmp_path: Path) -> None:
     spur_file.write_text(json.dumps({"schema_version": 99, "spur_maps": {}}), encoding="utf-8")
     with pytest.raises(UnsupportedSchemaVersionError, match="newer than supported"):
         SpurMapStore(spur_file)
+
+
+# ------------------------------------------------------------------ Release notes extractor
+
+
+def test_extract_release_notes_validates_tag_and_changelog(tmp_path: Path) -> None:
+    import importlib.util
+
+    script_path = Path(__file__).resolve().parents[1] / "packaging" / "extract_release_notes.py"
+    spec = importlib.util.spec_from_file_location("extract_release_notes", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    repo_root = Path(__file__).resolve().parents[1]
+    pyproject = repo_root / "pyproject.toml"
+    changelog = repo_root / "CHANGELOG.md"
+
+    ver, notes = mod.build_release_notes(
+        tag=f"v{__version__}",
+        pyproject_path=pyproject,
+        changelog_path=changelog,
+    )
+    assert ver == __version__
+    assert f"# Clean Sweep v{__version__}" in notes
+    assert "Open Anyway" in notes
+    assert 'xattr -cr "/Applications/Clean Sweep.app"' in notes
+    assert "More info" in notes
+    assert "Run anyway" in notes
+    assert "—" not in notes
+
+    # Mismatched tag must fail
+    with pytest.raises(ValueError, match="does not match"):
+        mod.build_release_notes(
+            tag="v9.9.9",
+            pyproject_path=pyproject,
+            changelog_path=changelog,
+        )
+
+    # Missing changelog section must fail
+    empty_log = tmp_path / "CHANGELOG.md"
+    empty_log.write_text("# Changelog\n\n## [0.0.1] - 2026-01-01\n\n- Old\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="No CHANGELOG.md section"):
+        mod.build_release_notes(
+            tag=f"v{__version__}",
+            pyproject_path=pyproject,
+            changelog_path=empty_log,
+        )
+

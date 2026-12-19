@@ -172,7 +172,7 @@ def tv_channels_from_grids(
     for grid in grids:
         start = float(getattr(grid, "start_mhz", 0.0))
         stop = float(getattr(grid, "stop_mhz", 0.0))
-        step = float(getattr(grid, "step_mhz", 6.0))
+        step = float(getattr(grid, "width_mhz", getattr(grid, "step_mhz", 6.0)))
         if step <= 0.0 or stop <= start:
             continue
         cur = start

@@ -1022,7 +1022,7 @@ class MainWindow(QMainWindow):
         """Create the floating Overlays popover containing US bands, ZIP lookup, TV, and T-Band controls."""
         pop = QFrame(self, Qt.WindowType.Popup)
         pop.setObjectName("overlaysPopover")
-        pop.setMinimumWidth(330)
+        pop.setMinimumWidth(360)
         layout = QVBoxLayout(pop)
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(6)
@@ -1067,20 +1067,24 @@ class MainWindow(QMainWindow):
         zip_row.addWidget(self._refresh_tv_btn)
         layout.addLayout(zip_row)
 
-        tv_row = QHBoxLayout()
-        tv_row.setSpacing(8)
-        self._chk_tv_overlay = ToggleSwitch("Local TV (Full-Pwr)")
+        self._chk_detected_tv = ToggleSwitch("TV channels detected in this scan")
+        self._chk_detected_tv.setChecked(True)
+        self._chk_detected_tv.toggled.connect(self._spectrum_widget.set_show_detected_tv)
+        layout.addWidget(self._chk_detected_tv)
+
+        self._chk_tv_overlay = ToggleSwitch("FCC TV database (may be out of date)")
         self._chk_tv_overlay.setChecked(True)
         self._chk_tv_overlay.toggled.connect(self._spectrum_widget.set_show_tv_stations)
+        layout.addWidget(self._chk_tv_overlay)
 
         self._chk_lptv = ToggleSwitch("Include LPTV")
         self._chk_lptv.setChecked(False)
         self._chk_lptv.toggled.connect(self._on_include_lptv_toggled)
-
-        tv_row.addWidget(self._chk_tv_overlay)
-        tv_row.addWidget(self._chk_lptv)
-        tv_row.addStretch(1)
-        layout.addLayout(tv_row)
+        lptv_row = QHBoxLayout()
+        lptv_row.setContentsMargins(20, 0, 0, 0)
+        lptv_row.addWidget(self._chk_lptv)
+        lptv_row.addStretch(1)
+        layout.addLayout(lptv_row)
 
         self._chk_tband = ToggleSwitch("Public Safety T-Band (Ch 14-20)")
         self._chk_tband.setChecked(True)
@@ -1097,7 +1101,7 @@ class MainWindow(QMainWindow):
         )
         self._overlay_status_text.setReadOnly(True)
         self._overlay_status_text.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        self._overlay_status_text.setFixedHeight(60)
+        self._overlay_status_text.setFixedHeight(74)
         self._overlay_status_text.setObjectName("overlayStatusBox")
         layout.addWidget(self._overlay_status_text)
 
@@ -1182,6 +1186,7 @@ class MainWindow(QMainWindow):
         self._last_measured_sweep_s = None
         self._recent_sweep_times.clear()
         self._spectrum_widget.reset_traces()
+        self._spectrum_widget.set_detected_tv_channels([])
         self._safety_banner.setVisible(False)
         self._overlap_banner.setVisible(False)
         self._sanity_panel.clear()
@@ -1701,6 +1706,11 @@ class MainWindow(QMainWindow):
             self._atten_combo.setCurrentIndex(att_idx if att_idx >= 0 else 1)
 
         # Apply preset default overlays and channel plan
+        has_tv_grid = bool(preset.channel_grids)
+        self._chk_detected_tv.setChecked(has_tv_grid)
+        self._spectrum_widget.set_show_detected_tv(has_tv_grid)
+        if not has_tv_grid:
+            self._spectrum_widget.set_detected_tv_channels([])
         self._chk_tv_overlay.setChecked(bool(preset.default_tv_overlay))
         self._chk_tband.setChecked(bool(preset.default_tband_overlay))
         self._spectrum_widget.set_channel_plan(preset.channel_plan)
@@ -2837,6 +2847,7 @@ class MainWindow(QMainWindow):
             )
 
         self._spectrum_widget.update_sweep(sweep)
+        self._update_detected_tv_overlay()
         self._update_safety_banner(sweep)
         self._update_sanity_panel_and_overlap_banner()
 
@@ -2955,10 +2966,13 @@ class MainWindow(QMainWindow):
         lptv_count = len(result.stations) - full_count
         cache_tag = "cached" if result.from_cache else "FCC live"
         loc = result.location
-        self._overlay_status_text.setPlainText(
-            f"{loc.place_name}, {loc.state} ({loc.zip_code}), {result.radius_miles:.0f} mi [{cache_tag}]\n"
-            f"Full-power TV: {full_count}  |  LPTV/Class A: {lptv_count}"
-        )
+        lines = [
+            f"{loc.place_name}, {loc.state} ({loc.zip_code}), {result.radius_miles:.0f} mi [{cache_tag}]",
+            f"Full-power TV: {full_count}  |  LPTV/Class A: {lptv_count}",
+        ]
+        if result.warning_message:
+            lines.append(result.warning_message)
+        self._overlay_status_text.setPlainText("\n".join(lines))
 
         if result.tband_matches:
             parts = []
@@ -2976,7 +2990,28 @@ class MainWindow(QMainWindow):
         self._update_rbw_and_step_display()
         self._mark_settings_dirty()
 
+    def _update_detected_tv_overlay(self) -> None:
+        preset = self._active_preset
+        max_hold = self._spectrum_widget._max_hold_dbm
+        freqs_hz = self._spectrum_widget._freqs_hz
+        if preset is None or not preset.channel_grids or max_hold is None or freqs_hz is None:
+            self._spectrum_widget.set_detected_tv_channels([])
+            return
+        tv_channels = tv_channels_from_grids(preset.channel_grids)
+        occupied = detect_occupied_tv_channels(freqs_hz, max_hold, tv_channels)
+        labeled: list[tuple[float, float, str]] = []
+        for lo_mhz, hi_mhz in occupied:
+            mid = 0.5 * (lo_mhz + hi_mhz)
+            lbl = None
+            for grid in preset.channel_grids:
+                lbl = grid.label_for_freq(mid)
+                if lbl:
+                    break
+            labeled.append((lo_mhz, hi_mhz, lbl or f"TV {lo_mhz:.0f}"))
+        self._spectrum_widget.set_detected_tv_channels(labeled)
+
     def _on_overlay_lookup_failed(self, message: str) -> None:
+        logger.warning("Overlay lookup failed: %s", message)
         self._lookup_tv_btn.setEnabled(True)
         self._refresh_tv_btn.setEnabled(True)
         self._overlay_worker = None

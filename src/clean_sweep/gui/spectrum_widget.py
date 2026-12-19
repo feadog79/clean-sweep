@@ -136,13 +136,16 @@ class SpectrumWaterfallWidget(QWidget):
         # Overlay state
         self._show_us_bands = False
         self._show_tv_stations = True
+        self._show_detected_tv = True
         self._include_lptv = False
         self._show_tband = True
         self._tv_stations: list[TvStation] = []
+        self._detected_tv_channels: list[tuple[float, float, str]] = []
         self._tband_matches: list[TBandMatch] = []
 
         self._band_visuals: list[_OverlayVisual] = []
         self._tv_visuals: list[_OverlayVisual] = []
+        self._detected_tv_visuals: list[_OverlayVisual] = []
         self._tband_visuals: list[_OverlayVisual] = []
         self._channel_plan: ChannelPlan | None = None
         self._channel_plan_visuals: list[_OverlayVisual] = []
@@ -635,6 +638,25 @@ class SpectrumWaterfallWidget(QWidget):
             self._tv_visuals.append(vis)
         self._refresh_overlay_labels()
 
+    def _rebuild_detected_tv_overlays(self) -> None:
+        self._clear_visual_list(self._detected_tv_visuals)
+        for lo_mhz, hi_mhz, label in self._detected_tv_channels:
+            vis = self._add_overlay_region(
+                start_mhz=lo_mhz,
+                stop_mhz=hi_mhz,
+                label_text=f"{label} (scan)",
+                fill_rgba=DARK.tv_fill_rgba,
+                border_color=DARK.overlay_broadcast_border,
+                text_color=DARK.text_primary,
+                z_value=-24.0,
+                min_span_fraction=0.022,
+                border_style=Qt.PenStyle.DashLine,
+                label_font_pt=9,
+                visible=self._show_detected_tv,
+            )
+            self._detected_tv_visuals.append(vis)
+        self._refresh_overlay_labels()
+
     def _rebuild_tband_overlays(self) -> None:
         self._clear_visual_list(self._tband_visuals)
         by_channel: dict[int, tuple[float, float, list[str]]] = {}
@@ -742,6 +764,7 @@ class SpectrumWaterfallWidget(QWidget):
                         vis.label.setVisible(True)
 
         _update_group(self._tv_visuals, self._show_tv_stations, 0.022)
+        _update_group(self._detected_tv_visuals, self._show_detected_tv, 0.058)
         _update_group(self._tband_visuals, self._show_tband, 0.095)
         _update_group(self._channel_plan_visuals, self._channel_plan is not None, 0.04)
         _update_group(self._band_visuals, self._show_us_bands, 0.165)
@@ -753,6 +776,17 @@ class SpectrumWaterfallWidget(QWidget):
     def set_show_tv_stations(self, enabled: bool) -> None:
         self._show_tv_stations = bool(enabled)
         self._refresh_overlay_labels()
+
+    def set_show_detected_tv(self, enabled: bool) -> None:
+        self._show_detected_tv = bool(enabled)
+        self._refresh_overlay_labels()
+
+    def set_detected_tv_channels(self, channels: Sequence[tuple[float, float, str]]) -> None:
+        normalized = [(float(lo), float(hi), str(lbl)) for lo, hi, lbl in channels]
+        if normalized == self._detected_tv_channels:
+            return
+        self._detected_tv_channels = normalized
+        self._rebuild_detected_tv_overlays()
 
     def set_include_lptv(self, include_lptv: bool) -> None:
         self._include_lptv = bool(include_lptv)
@@ -872,6 +906,13 @@ class SpectrumWaterfallWidget(QWidget):
                 )
                 more = f" +{len(hits) - 2}" if len(hits) > 2 else ""
                 parts.append(f"TV Ch {ch}: {names}{more}")
+
+        if self._show_detected_tv and self._detected_tv_channels:
+            for lo, hi, label in self._detected_tv_channels:
+                if lo <= freq_mhz <= hi:
+                    display = label.replace("TV ", "TV Ch ", 1) if label.startswith("TV ") else label
+                    parts.append(f"{display} (detected in scan)")
+                    break
 
         if self._channel_plan is not None:
             ch_lbl = self._channel_plan.label_for_freq(freq_mhz, tolerance_khz=12.5)

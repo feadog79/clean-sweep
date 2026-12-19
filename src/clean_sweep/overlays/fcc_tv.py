@@ -14,13 +14,14 @@ Verified live endpoints:
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import ssl
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -33,12 +34,23 @@ from clean_sweep.overlays.bands import (
     tv_channel_to_mhz,
 )
 
+logger = logging.getLogger(__name__)
+
+TV_CACHE_MAX_AGE_DAYS = 30
 FULL_POWER_TV_SERVICES = frozenset({"DTV", "DTS", "TV"})
 LOW_POWER_TV_SERVICES = frozenset({"DCA", "LPD", "LPT", "LD", "TX", "DTA", "LPA", "LP", "CA"})
 
 _KM_PER_MILE = 1.609344
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
 _USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36"
+_HTML_MARKERS = ("<!doctype", "<html", "<head", "<body", "system-maintenance", "<title", "<script")
+_EMPTY_TVQ_MARKERS = (
+    "no records",
+    "0 records",
+    "no stations found",
+    "no matching",
+    "no matches",
+)
 
 
 class OverlayLookupError(Exception):
@@ -136,6 +148,7 @@ class LocalRfLookupResult:
     stations: tuple[TvStation, ...]
     tband_matches: tuple[TBandMatch, ...]
     from_cache: bool = False
+    warning_message: str = ""
 
 
 def default_tv_cache_dir() -> Path:
@@ -240,10 +253,31 @@ def _extract_float(text: str) -> float | None:
     return float(match.group(1)) if match else None
 
 
+def _snippet_200(text: str) -> str:
+    """Return first 200 characters compacted onto one readable log line."""
+    compact = " ".join(text[:200].split())
+    return compact[:200]
+
+
+def _is_html_response(text: str) -> bool:
+    low = text[:4096].lower()
+    return any(marker in low for marker in _HTML_MARKERS)
+
+
+def _is_valid_empty_tvq(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped:
+        return True
+    low = stripped.lower()
+    return any(marker in low for marker in _EMPTY_TVQ_MARKERS)
+
+
 def parse_fcc_tvq_response(
     raw_text: str,
     *,
     max_distance_mi: float | None = None,
+    url: str = "",
+    http_status: int | str = 200,
 ) -> list[TvStation]:
     """Pure parser for FCC `tvq?list=4` pipe-delimited text output.
 
@@ -255,11 +289,26 @@ def parse_fcc_tvq_response(
      28: Distance in km     29: Distance in miles     30: Bearing in deg
      38: Virtual channel (if present)
     """
+    if _is_html_response(raw_text):
+        snippet = _snippet_200(raw_text)
+        logger.warning(
+            "FCC TV Query returned HTML/maintenance page: url=%s status=%s body=%r",
+            url or "unknown",
+            http_status,
+            snippet,
+        )
+        raise OverlayLookupError(
+            f"FCC TV Query returned a web/maintenance page instead of station data (HTTP {http_status})."
+        )
+
     seen: dict[tuple[str, int], TvStation] = {}
+    pipe_line_count = 0
+    saw_valid_pipe_row = False
 
     for line in raw_text.splitlines():
         if "|" not in line:
             continue
+        pipe_line_count += 1
         cols = [c.strip() for c in line.split("|")]
         if len(cols) < 31:
             continue
@@ -271,6 +320,7 @@ def parse_fcc_tvq_response(
 
         if not call_sign or not rf_ch_str.isdigit():
             continue
+        saw_valid_pipe_row = True
         if status and status != "LIC":
             continue
 
@@ -330,6 +380,20 @@ def parse_fcc_tvq_response(
         if key not in seen or station.distance_mi < seen[key].distance_mi:
             seen[key] = station
 
+    if not saw_valid_pipe_row:
+        if pipe_line_count == 0 and _is_valid_empty_tvq(raw_text):
+            return []
+        snippet = _snippet_200(raw_text)
+        logger.warning(
+            "FCC TV Query returned malformed/truncated response: url=%s status=%s body=%r",
+            url or "unknown",
+            http_status,
+            snippet,
+        )
+        raise OverlayLookupError(
+            "FCC TV Query returned an incomplete or malformed response."
+        )
+
     stations = list(seen.values())
     stations.sort(key=lambda s: (s.rf_channel, not s.is_full_power, s.distance_mi, s.call_sign))
     return stations
@@ -356,7 +420,12 @@ def _build_ssl_context() -> ssl.SSLContext:
     return ctx
 
 
-def _http_get(url: str, timeout_s: float = 25.0, *, label: str = "HTTP request") -> bytes:
+def _http_get_with_status(
+    url: str,
+    timeout_s: float = 25.0,
+    *,
+    label: str = "HTTP request",
+) -> tuple[bytes, int]:
     req = Request(
         url,
         headers={
@@ -366,19 +435,100 @@ def _http_get(url: str, timeout_s: float = 25.0, *, label: str = "HTTP request")
     )
     try:
         with urlopen(req, timeout=timeout_s, context=_build_ssl_context()) as resp:
-            return resp.read()
+            status = int(getattr(resp, "status", resp.getcode() or 200))
+            return resp.read(), status
     except HTTPError as exc:
+        body_snippet = ""
+        try:
+            body_snippet = _snippet_200(exc.read(200).decode("utf-8", errors="replace"))
+        except Exception:
+            pass
+        logger.warning(
+            "%s failed: url=%s status=%s body=%r",
+            label,
+            url,
+            exc.code,
+            body_snippet,
+        )
         if exc.code == 404:
             raise OverlayLookupError(f"{label}: not found (HTTP 404).") from exc
         raise OverlayLookupError(f"{label}: HTTP {exc.code} ({exc.reason}).") from exc
     except (URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
+        logger.warning(
+            "%s failed: url=%s status=N/A body=%r",
+            label,
+            url,
+            _snippet_200(str(reason)),
+        )
         raise OverlayLookupError(f"{label}: network/SSL error ({reason}).") from exc
+
+
+def _http_get(url: str, timeout_s: float = 25.0, *, label: str = "HTTP request") -> bytes:
+    body, _status = _http_get_with_status(url, timeout_s=timeout_s, label=label)
+    return body
 
 
 def _cache_file_for(cache_dir: Path, zip_code: str, radius_miles: float) -> Path:
     r_tag = int(round(radius_miles))
     return cache_dir / f"zip_{zip_code}_r{r_tag}mi.json"
+
+
+def _parse_utc_datetime(value: str) -> datetime | None:
+    if not value:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _format_cache_date(fetched_at_utc: str) -> str:
+    dt = _parse_utc_datetime(fetched_at_utc)
+    if dt is None:
+        return "unknown date"
+    return dt.strftime("%Y-%m-%d")
+
+
+def _load_cached_result(
+    cache_path: Path,
+    radius_mi: float,
+    max_cache_age_days: int,
+    now_dt: datetime,
+) -> tuple[LocalRfLookupResult, bool] | None:
+    if not cache_path.exists():
+        return None
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        loc = ZipLocation.from_dict(cached["location"])
+        stations = tuple(TvStation.from_dict(s) for s in cached.get("stations", []))
+        # Ignore legacy poisoned 0-station entries that were cached before valid_tvq existed.
+        if not stations and cached.get("valid_tvq") is not True:
+            return None
+        fetched_at = str(cached.get("fetched_at_utc", ""))
+        fetched_dt = _parse_utc_datetime(fetched_at)
+        is_fresh = bool(
+            fetched_dt is not None
+            and (now_dt - fetched_dt) <= timedelta(days=max(0, int(max_cache_age_days)))
+        )
+        tband = tuple(find_tband_warnings(loc.latitude, loc.longitude, radius_miles=50.0))
+        result = LocalRfLookupResult(
+            location=loc,
+            radius_miles=radius_mi,
+            fetched_at_utc=fetched_at,
+            stations=stations,
+            tband_matches=tband,
+            from_cache=True,
+        )
+        return result, is_fresh
+    except Exception:
+        return None
 
 
 def lookup_local_rf(
@@ -388,6 +538,8 @@ def lookup_local_rf(
     force_refresh: bool = False,
     cache_dir: Path | None = None,
     http_getter: Callable[[str], bytes] | None = None,
+    max_cache_age_days: int = TV_CACHE_MAX_AGE_DAYS,
+    now_utc: datetime | None = None,
 ) -> LocalRfLookupResult:
     """Resolve a US ZIP code, fetch active FCC TV stations within `radius_miles`,
     compute 47 CFR § 90.303 Public Safety T-Band warnings (within 50 miles), and cache to disk.
@@ -396,62 +548,108 @@ def lookup_local_rf(
     radius_mi = max(5.0, min(150.0, float(radius_miles)))
     c_dir = cache_dir if cache_dir is not None else default_tv_cache_dir()
     cache_path = _cache_file_for(c_dir, norm_zip, radius_mi)
+    now_dt = now_utc.astimezone(timezone.utc) if now_utc is not None else datetime.now(timezone.utc)
 
-    if not force_refresh and cache_path.exists():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            loc = ZipLocation.from_dict(cached["location"])
-            stations = tuple(TvStation.from_dict(s) for s in cached.get("stations", []))
-            # T-Band warning uses 50-mile regulatory radius around the 11 T-Band metro centers
-            tband = tuple(find_tband_warnings(loc.latitude, loc.longitude, radius_miles=50.0))
-            return LocalRfLookupResult(
-                location=loc,
-                radius_miles=radius_mi,
-                fetched_at_utc=str(cached.get("fetched_at_utc", "")),
-                stations=stations,
-                tband_matches=tband,
-                from_cache=True,
-            )
-        except Exception:
-            # Corrupted cache file — fall through to fresh fetch
-            pass
+    cached_entry = _load_cached_result(cache_path, radius_mi, max_cache_age_days, now_dt)
+    stale_result: LocalRfLookupResult | None = None
+    if cached_entry is not None:
+        cached_result, is_fresh = cached_entry
+        if not force_refresh and is_fresh:
+            return cached_result
+        stale_result = cached_result
 
-    def _fetch(url: str, label: str) -> bytes:
+    def _stale_fallback_warning() -> str:
+        assert stale_result is not None
+        return f"TV data from {_format_cache_date(stale_result.fetched_at_utc)}; FCC lookup currently unavailable."
+
+    def _fetch(url: str, label: str) -> tuple[bytes, int]:
         if http_getter is not None:
-            return http_getter(url)
-        return _http_get(url, label=label)
+            try:
+                return http_getter(url), 200
+            except OverlayLookupError as exc:
+                logger.warning(
+                    "%s failed: url=%s status=N/A body=%r",
+                    label,
+                    url,
+                    _snippet_200(str(exc)),
+                )
+                raise
+        return _http_get_with_status(url, label=label)
 
     # 1. Geocode ZIP -> lat/lon (Zippopotam primary, US Census TIGERweb ZCTA automatic fallback)
     zip_url = f"https://api.zippopotam.us/us/{norm_zip}"
     try:
-        zip_bytes = _fetch(zip_url, f"ZIP {norm_zip} lookup")
+        zip_bytes, _zip_status = _fetch(zip_url, f"ZIP {norm_zip} lookup")
         location = parse_zippopotam_json(zip_bytes, norm_zip)
     except OverlayLookupError as primary_exc:
         try:
-            census_bytes = _fetch(build_census_zcta_url(norm_zip), f"Census ZIP {norm_zip} fallback")
+            census_bytes, _census_status = _fetch(
+                build_census_zcta_url(norm_zip),
+                f"Census ZIP {norm_zip} fallback",
+            )
             location = parse_census_zcta_json(census_bytes, norm_zip)
         except OverlayLookupError as fallback_exc:
+            if stale_result is not None:
+                return LocalRfLookupResult(
+                    location=stale_result.location,
+                    radius_miles=radius_mi,
+                    fetched_at_utc=stale_result.fetched_at_utc,
+                    stations=stale_result.stations,
+                    tband_matches=stale_result.tband_matches,
+                    from_cache=True,
+                    warning_message=_stale_fallback_warning(),
+                )
             raise OverlayLookupError(
                 f"Could not resolve ZIP {norm_zip}. Primary: {primary_exc} Fallback: {fallback_exc}"
             ) from fallback_exc
 
-    # 2. Query official FCC TV Query for all active licensed stations (DTV, DTS, DCA, LPTV)
-    tvq_url = build_fcc_tvq_url(location.latitude, location.longitude, radius_mi)
-    tvq_bytes = _fetch(tvq_url, "FCC TV Query")
-    tvq_text = tvq_bytes.decode("utf-8", errors="replace")
-    stations = tuple(parse_fcc_tvq_response(tvq_text, max_distance_mi=radius_mi))
-
-    # 3. Check 11 US T-Band Public Safety LMR metro areas (50-mile radius)
+    # 2. Check 11 US T-Band Public Safety LMR metro areas (50-mile radius, always offline)
     tband = tuple(find_tband_warnings(location.latitude, location.longitude, radius_miles=50.0))
-    fetched_at = datetime.now(timezone.utc).isoformat()
 
-    # 4. Persist to local cache for offline theatre use
+    # 3. Query official FCC TV Query for all active licensed stations (DTV, DTS, DCA, LPTV)
+    tvq_url = build_fcc_tvq_url(location.latitude, location.longitude, radius_mi)
+    try:
+        tvq_bytes, tvq_status = _fetch(tvq_url, "FCC TV Query")
+        tvq_text = tvq_bytes.decode("utf-8", errors="replace")
+        stations = tuple(
+            parse_fcc_tvq_response(
+                tvq_text,
+                max_distance_mi=radius_mi,
+                url=tvq_url,
+                http_status=tvq_status,
+            )
+        )
+    except OverlayLookupError:
+        if stale_result is not None:
+            return LocalRfLookupResult(
+                location=stale_result.location,
+                radius_miles=radius_mi,
+                fetched_at_utc=stale_result.fetched_at_utc,
+                stations=stale_result.stations,
+                tband_matches=stale_result.tband_matches,
+                from_cache=True,
+                warning_message=_stale_fallback_warning(),
+            )
+        return LocalRfLookupResult(
+            location=location,
+            radius_miles=radius_mi,
+            fetched_at_utc="",
+            stations=(),
+            tband_matches=tband,
+            from_cache=False,
+            warning_message="FCC lookup currently unavailable. T-Band warnings loaded; try again later.",
+        )
+
+    fetched_at = now_dt.isoformat()
+
+    # 4. Persist ONLY verified well-formed TVQ responses to local cache
     try:
         c_dir.mkdir(parents=True, exist_ok=True)
         payload = {
             "schema_version": 1,
             "fetched_at_utc": fetched_at,
             "radius_miles": radius_mi,
+            "valid_tvq": True,
             "location": location.to_dict(),
             "stations": [s.to_dict() for s in stations],
         }

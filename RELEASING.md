@@ -1,12 +1,12 @@
 # Releasing Clean Sweep
 
-Tracking issue for activating the live FCC LMS dataset: https://github.com/feadog79/clean-sweep/issues/1
+Tracking issue for activating the live FCC LMS dataset: https://github.com/jw7997/clean-sweep/issues/1
 
 ## First Release Checklist
 
 1. **Make the repository public** in GitHub (**Settings > General > Danger Zone > Change visibility**). GitHub Pages and the macOS release runners require a public repository on standard free plans.
 2. **Enable GitHub Pages** under **Settings > Pages > Build and deployment > Source: GitHub Actions**.
-3. **Run `update-lms-tv` once manually** from the **Actions** tab and confirm `https://feadog79.github.io/clean-sweep/tv_stations.json.gz` downloads cleanly.
+3. **Run `update-lms-tv` once manually** from the **Actions** tab and confirm `https://jw7997.github.io/clean-sweep/tv_stations.json.gz` downloads cleanly.
 4. **Verify inside Clean Sweep**: open the app, run a ZIP lookup in the **Overlays** popover, and confirm the status box shows `Source: FCC LMS, <YYYY-MM-DD>`.
 5. **Confirm version and changelog**: verify `project.version` in `pyproject.toml` matches the top section heading in `CHANGELOG.md`.
 6. **Tag and push**:

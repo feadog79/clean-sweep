@@ -35,7 +35,7 @@ from clean_sweep.overlays.lms_dataset import (  # noqa: E402
     serialize_lms_dataset_gz,
 )
 
-_USER_AGENT = "CleanSweep-LMS-Dataset-Builder/1.0 (+https://github.com/feadog79/clean-sweep)"
+_USER_AGENT = "CleanSweep-LMS-Dataset-Builder/1.0 (+https://github.com/jw7997/clean-sweep)"
 
 
 def _download_bytes(url: str, *, timeout_s: float = 120.0) -> bytes:

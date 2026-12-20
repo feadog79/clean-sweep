@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QWidget
 APP_NAME = "Clean Sweep"
 APP_DIR_NAME = "Clean Sweep"
 LEGACY_APP_DIR_NAME = "tinySA-RF-Capture"
-GITHUB_ISSUES_URL = "https://github.com/feadog79/clean-sweep/issues"
+GITHUB_ISSUES_URL = "https://github.com/jw7997/clean-sweep/issues"
 
 
 def get_bundle_root() -> Path:

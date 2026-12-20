@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-DEFAULT_LMS_URL = "https://feadog79.github.io/clean-sweep/tv_stations.json.gz"
+DEFAULT_LMS_URL = "https://jw7997.github.io/clean-sweep/tv_stations.json.gz"
 EXPECTED_SCHEMA_VERSION = 1
 DEFAULT_MAX_AGE_DAYS = 14
 REQUIRED_FAILURE_MESSAGE = (

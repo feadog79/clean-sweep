@@ -107,7 +107,7 @@ For release tagging, GitHub Pages LMS dataset setup, and the first-release check
 
 ## Reporting Issues
 
-Open an issue on GitHub via **Help > Report an Issue...** (https://github.com/feadog79/clean-sweep/issues). When reporting hardware behavior or an untested analyzer, please attach a privacy-safe diagnostic zip from **Help > Save device diagnostic...**.
+Open an issue on GitHub via **Help > Report an Issue...** (https://github.com/jw7997/clean-sweep/issues). When reporting hardware behavior or an untested analyzer, please attach a privacy-safe diagnostic zip from **Help > Save device diagnostic...**.
 
 ## Licensing
 

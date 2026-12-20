@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from clean_sweep.overlays.fcc_tv import TvStation
 
 LMS_DATABASE_PAGE_URL = "https://enterpriseefiling.fcc.gov/dataentry/public/tv/lmsDatabase.html"
-LMS_DATASET_URL = "https://feadog79.github.io/clean-sweep/tv_stations.json.gz"
+LMS_DATASET_URL = "https://jw7997.github.io/clean-sweep/tv_stations.json.gz"
 LMS_DATASET_SCHEMA_VERSION = 1
 LMS_REFRESH_DAYS = 7
 LMS_MAX_AGE_DAYS = 30

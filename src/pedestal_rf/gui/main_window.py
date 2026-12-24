@@ -3199,31 +3199,58 @@ class MainWindow(QMainWindow):
         if isinstance(self._driver, SimulatedDriver):
             self._driver.set_overload_test_level(-2.0 if checked else None)
 
-    def _lock_attenuation_before_recording(self) -> bool:
-        """Never allow Auto attenuation during recording; lock to fixed integer dB."""
-        if self._lna_checkbox.isChecked():
+    def _default_recording_range_mhz(self) -> tuple[float, float]:
+        """Return the actual frequency range (start_mhz, stop_mhz) for a new recording filename."""
+        if self._current_driver_mode() == "replay":
+            if self._captured_sweeps:
+                s = self._captured_sweeps[-1].settings
+                return s.start_hz / 1e6, s.stop_hz / 1e6
+            if isinstance(self._driver, ReplayDriver):
+                s = self._driver._settings
+                return s.start_hz / 1e6, s.stop_hz / 1e6
+        return float(self._start_mhz_spin.value()), float(self._stop_mhz_spin.value())
+
+    def _prepare_settings_for_recording(self) -> bool:
+        """Lock Auto attenuation and apply any pending RF settings before recording starts."""
+        if self._current_driver_mode() == "replay":
             return True
-        if self._atten_combo.currentData() is not None:
+        if self._driver is None or not self._driver.is_connected:
+            return False
+
+        atten_locked = False
+        if not self._lna_checkbox.isChecked() and self._atten_combo.currentData() is None:
+            fixed_db = 0
+            if isinstance(self._driver, TinySADriver):
+                try:
+                    fixed_db = self._driver.query_attenuation_db()
+                except Exception:
+                    fixed_db = 0
+            idx = self._atten_combo.findData(fixed_db)
+            if idx >= 0:
+                self._atten_combo.setCurrentIndex(idx)
+            atten_locked = True
+
+        if not self._settings_dirty and not atten_locked:
             return True
 
-        fixed_db = 0
-        if isinstance(self._driver, TinySADriver) and self._driver.is_connected:
-            try:
-                fixed_db = self._driver.query_attenuation_db()
-            except Exception:
-                fixed_db = 0
-        idx = self._atten_combo.findData(fixed_db)
-        if idx >= 0:
-            self._atten_combo.setCurrentIndex(idx)
-        if self._driver is not None and self._driver.is_connected and self._current_driver_mode() != "replay":
-            was_streaming = self._is_streaming()
-            if was_streaming and not self._stop_worker():
-                return False
-            if not self._apply_settings_to_driver(self._driver):
-                return False
-            if was_streaming:
-                self._start_worker()
+        if self._is_streaming() and not self._stop_worker():
+            return False
+        try:
+            applied = self._apply_settings_to_driver(self._driver)
+        except FrequencyRangeError as exc:
+            self._show_ultra_mode_warning(str(exc))
+            return False
+        except DeviceError as exc:
+            QMessageBox.warning(self, "Configuration Error", str(exc))
+            return False
+        if not applied:
+            return False
+        self._reset_session_state()
         return True
+
+    def _lock_attenuation_before_recording(self) -> bool:
+        """Never allow Auto attenuation during recording; lock to fixed integer dB."""
+        return self._prepare_settings_for_recording()
 
     def _refresh_recording_status_label(self) -> None:
         if self._recorder is None or not self._recorder.is_open:
@@ -3292,8 +3319,10 @@ class MainWindow(QMainWindow):
             last_duration_s=choice.duration_s,
         )
 
-        start_mhz = float(self._start_mhz_spin.value())
-        stop_mhz = float(self._stop_mhz_spin.value())
+        if not self._prepare_settings_for_recording():
+            return
+
+        start_mhz, stop_mhz = self._default_recording_range_mhz()
         venue = choice.location or choice.label
         default_name = build_default_export_filename(
             start_mhz,
@@ -3332,9 +3361,10 @@ class MainWindow(QMainWindow):
         if self._device_info is None:
             return False
 
+        if not self._prepare_settings_for_recording():
+            return False
+
         try:
-            if not self._lock_attenuation_before_recording():
-                return False
             eff_label = self._session_label if label is None else label
             eff_antenna = self._session_antenna if antenna is None else antenna
             eff_location = self._session_location if location is None else location

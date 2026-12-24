@@ -1027,3 +1027,82 @@ def test_apply_during_live_scan_preserves_single_worker_and_ignores_stale_signal
             win._on_disconnect_clicked()
         win.close()
         qapp.processEvents()
+
+
+def test_record_applies_pending_settings_resets_session_and_rejects_invalid(
+    qapp, tmp_path, monkeypatch
+) -> None:
+    """Record must apply unapplied RF settings, reset session, reject invalid ranges, and keep replay working."""
+    from PySide6.QtWidgets import QMessageBox
+    from pedestal_rf.recording import load_session
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda _parent, title, text, *a, **kw: warnings.append(f"{title}: {text}"),
+    )
+
+    def _wait_until(pred, timeout_s: float = 3.0) -> bool:
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            if pred():
+                return True
+            time.sleep(0.02)
+        return pred()
+
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        win._driver_combo.setCurrentIndex(win._driver_combo.findData("simulated"))
+        win._on_connect_clicked()
+        qapp.processEvents()
+        win._on_start_stream_clicked()
+        assert _wait_until(lambda: len(win._captured_sweeps) >= 1)
+        assert win._captured_sweeps[0].settings.start_hz == 450_000_000
+
+        # Change UI spinboxes to 500-540 MHz WITHOUT clicking Apply
+        win._start_mhz_spin.setValue(500.0)
+        win._stop_mhz_spin.setValue(540.0)
+        assert win._settings_dirty is True
+
+        rec_path = tmp_path / "pending_range.jsonl.gz"
+        assert win.start_recording_to_path(rec_path) is True
+        assert win._settings_dirty is False
+        assert _wait_until(lambda: win._recorder is not None and win._recorder.sweep_count >= 2)
+        win._stop_recording()
+        win._stop_worker()
+
+        # Every sweep in recording and memory must match 500-540 MHz only (no 450-616 mixed in)
+        _meta, sweeps = load_session(rec_path)
+        assert len(sweeps) >= 2
+        for sw in sweeps:
+            assert sw.settings.start_hz == 500_000_000
+            assert sw.settings.stop_hz == 540_000_000
+        for sw in win._captured_sweeps:
+            assert sw.settings.start_hz == 500_000_000
+            assert sw.settings.stop_hz == 540_000_000
+
+        # Invalid range (>900 MHz in Normal mode): reject and do not create file
+        win._stop_mhz_spin.setValue(1200.0)
+        assert win._settings_dirty is True
+        bad_path = tmp_path / "should_not_exist.jsonl.gz"
+        assert win.start_recording_to_path(bad_path) is False
+        assert not bad_path.exists()
+        assert len(warnings) >= 1
+
+        # Replay mode keeps working without trying to reconfigure ReplayDriver
+        win._on_disconnect_clicked()
+        win._replay_path = rec_path
+        win._driver_combo.setCurrentIndex(win._driver_combo.findData("replay"))
+        win._on_connect_clicked()
+        qapp.processEvents()
+        # Even if spinboxes differ, replay range comes from the replay driver
+        assert win._default_recording_range_mhz() == pytest.approx((500.0, 540.0))
+    finally:
+        win._stop_recording()
+        win._stop_worker()
+        if win._driver is not None and win._driver.is_connected:
+            win._on_disconnect_clicked()
+        win.close()
+        qapp.processEvents()

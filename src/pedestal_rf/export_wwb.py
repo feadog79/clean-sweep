@@ -711,6 +711,16 @@ def run_pre_export_sanity_checks(
     overlap_summary = "Single segment (no joins)."
     if boundary_summaries:
         failed_bounds = [b for b in boundary_summaries if b.status == BoundaryStatus.FAIL]
+        inconsistent_bounds = [b for b in boundary_summaries if b.status == BoundaryStatus.INCONSISTENT]
+        prov_bounds = [b for b in boundary_summaries if b.status == BoundaryStatus.PROVISIONAL]
+        inconclusive_bounds = [b for b in boundary_summaries if b.status == BoundaryStatus.INCONCLUSIVE]
+
+        def _join_locs(bounds: Sequence[SessionBoundarySummary]) -> str:
+            return ", ".join(
+                f"{_fmt_mhz(0.5 * (b.overlap_start_mhz + b.overlap_stop_mhz))} MHz"
+                for b in bounds
+            )
+
         if failed_bounds:
             overlap_status = "block"
             if len(failed_bounds) == 1:
@@ -747,13 +757,26 @@ def run_pre_export_sanity_checks(
                     detail=mismatch_detail,
                 )
             )
-        prov_bounds = [b for b in boundary_summaries if b.status == BoundaryStatus.PROVISIONAL]
+        if inconsistent_bounds:
+            locs = _join_locs(inconsistent_bounds)
+            n_inc_b = len(inconsistent_bounds)
+            word = "join was" if n_inc_b == 1 else "joins were"
+            issues.append(
+                SanityIssue(
+                    code="segment_overlap_inconsistent",
+                    severity=SanitySeverity.WARNING,
+                    priority=2,
+                    title="Inconsistent segment overlaps",
+                    detail=(
+                        f"{n_inc_b} segment {word} inconsistent across passes (near {locs}). "
+                        "Median difference exceeded 3 dB or at least half of passes exceeded 3 dB. "
+                        "Review the join region before using this scan for coordination."
+                    ),
+                )
+            )
         if prov_bounds:
             min_passes = min(b.conclusive_passes for b in prov_bounds)
             pass_word = "pass" if min_passes == 1 else "passes"
-            if overlap_status == "pass":
-                overlap_status = "warning"
-                overlap_summary = f"Provisional ({min_passes}/3 passes verified)."
             issues.append(
                 SanityIssue(
                     code="segment_overlap_provisional",
@@ -767,8 +790,42 @@ def run_pre_export_sanity_checks(
                     ),
                 )
             )
-        elif not failed_bounds:
-            overlap_summary = f"All {len(boundary_summaries)} segment join(s) agreed within 3 dB."
+        if inconclusive_bounds:
+            locs = _join_locs(inconclusive_bounds)
+            n_unver = len(inconclusive_bounds)
+            word = "join was" if n_unver == 1 else "joins were"
+            issues.append(
+                SanityIssue(
+                    code="segment_overlap_inconclusive",
+                    severity=SanitySeverity.WARNING,
+                    priority=3,
+                    title="Unverified segment overlaps",
+                    detail=(
+                        f"{n_unver} segment {word} inconclusive (no quiet near-floor points, near {locs}). "
+                        "These joins could not be checked against the 3 dB threshold."
+                    ),
+                )
+            )
+
+        if not failed_bounds:
+            warn_parts: list[str] = []
+            if inconsistent_bounds:
+                n_b = len(inconsistent_bounds)
+                warn_parts.append(f"{n_b} inconsistent ({_join_locs(inconsistent_bounds)})")
+            if inconclusive_bounds:
+                n_b = len(inconclusive_bounds)
+                warn_parts.append(f"{n_b} inconclusive ({_join_locs(inconclusive_bounds)})")
+            if prov_bounds:
+                min_passes = min(b.conclusive_passes for b in prov_bounds)
+                warn_parts.append(f"{len(prov_bounds)} provisional ({min_passes}/3 passes)")
+            if warn_parts:
+                overlap_status = "warning"
+                overlap_summary = "Segment joins need review: " + "; ".join(warn_parts) + "."
+            else:
+                overlap_status = "pass"
+                overlap_summary = (
+                    f"All {len(boundary_summaries)} segment join(s) had median difference within 3 dB."
+                )
     else:
         # Backward compatibility fallback for legacy recordings without `overlap_boundaries`
         legacy_msgs: list[str] = []

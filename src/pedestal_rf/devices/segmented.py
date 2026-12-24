@@ -57,6 +57,7 @@ class BoundaryStatus(str, Enum):
 
     PASS = "pass"
     FAIL = "fail"
+    INCONSISTENT = "inconsistent"
     PROVISIONAL = "provisional"
     INCONCLUSIVE = "inconclusive"
 
@@ -735,7 +736,9 @@ def evaluate_boundary_passes(
     - `PROVISIONAL`: 1 or 2 conclusive passes (need >= 3 passes).
     - `FAIL`: >= 3 conclusive passes AND >= 80% exceed `threshold_db` in the same direction
       (either all `> +threshold_db` or all `< -threshold_db`).
-    - `PASS`: >= 3 conclusive passes and the fail criterion is not met.
+    - `INCONSISTENT`: >= 3 conclusive passes, not FAIL, and either `abs(median) > threshold_db`
+      or at least half the passes exceed `threshold_db` in either direction.
+    - `PASS`: >= 3 conclusive passes and none of the fail/inconsistent criteria are met.
 
     Returns `(status, median_signed_diff_db, same_direction_exceed_count)`.
     """
@@ -748,11 +751,14 @@ def evaluate_boundary_passes(
     pos_exceed = sum(1 for d in conclusive if d > threshold_db)
     neg_exceed = sum(1 for d in conclusive if d < -threshold_db)
     same_dir = max(pos_exceed, neg_exceed)
+    any_dir = pos_exceed + neg_exceed
 
     if n < min_conclusive_passes:
         return BoundaryStatus.PROVISIONAL, med_signed, same_dir
     if (same_dir / float(n)) >= (consistency_ratio - 1e-12):
         return BoundaryStatus.FAIL, med_signed, same_dir
+    if abs(med_signed) > threshold_db or (any_dir * 2 >= n):
+        return BoundaryStatus.INCONSISTENT, med_signed, same_dir
     return BoundaryStatus.PASS, med_signed, same_dir
 
 
@@ -791,6 +797,11 @@ def evaluate_session_overlaps(
         if status == BoundaryStatus.FAIL:
             status_text = (
                 f"FAIL ({same_dir}/{conclusive_count} passes exceeded {threshold_db:.1f} dB same side)"
+            )
+        elif status == BoundaryStatus.INCONSISTENT:
+            any_exceed = sum(1 for d in pass_diffs if d is not None and abs(d) > threshold_db)
+            status_text = (
+                f"INCONSISTENT ({any_exceed}/{conclusive_count} passes exceeded {threshold_db:.1f} dB, median {med_str})"
             )
         elif status == BoundaryStatus.PROVISIONAL:
             status_text = (

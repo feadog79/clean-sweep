@@ -373,7 +373,7 @@ def test_legacy_v1_recording_without_boundary_data_regression_d(tmp_path: Path) 
     ("pass_diffs", "expected_status", "should_block"),
     [
         ([4.0, 4.1, 3.9, 4.0], BoundaryStatus.FAIL, True),
-        ([4.8, 5.1, -3.9], BoundaryStatus.PASS, False),
+        ([4.8, 5.1, -3.9], BoundaryStatus.INCONSISTENT, False),
         ([4.8, 5.1, -3.9, 4.6, 4.2], BoundaryStatus.FAIL, True),
         ([4.2, 4.5], BoundaryStatus.PROVISIONAL, False),
         ([None, None, None], BoundaryStatus.INCONCLUSIVE, False),
@@ -644,3 +644,108 @@ def test_export_session_archive_roundtrip_and_export_prefs_store(tmp_path: Path)
     assert reloaded_prefs.last_location == "Booth"
     assert reloaded_prefs.last_duration_s == 300
     assert abs(reloaded_prefs.plot_split_ratio - 0.72) < 1e-4
+
+
+def test_overlap_join_inconsistent_and_inconclusive_warnings(tmp_path: Path) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from pedestal_rf.gui.sanity_panel import SanityCheckPanel
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    freqs = np.linspace(450e6, 616e6, 1661)
+
+    def _sweeps_for(boundary_lists: list[list[tuple[int, int, float, float, float | None]]]):
+        out = []
+        for idx, entries in enumerate(boundary_lists):
+            recs = tuple(
+                OverlapBoundaryRecord(
+                    left_segment_index=li,
+                    right_segment_index=ri,
+                    overlap_start_mhz=lo,
+                    overlap_stop_mhz=hi,
+                    overlap_points=21,
+                    near_floor_points=0 if d is None else 18,
+                    signed_diff_db=0.0 if d is None else d,
+                    inconclusive=d is None,
+                )
+                for li, ri, lo, hi, d in entries
+            )
+            out.append(_make_sweep(freqs, np.full(1661, -94.0), ts=100.0 + idx * 2.0, overlap_boundaries=recs))
+        return out
+
+    # 1. All inconclusive -> warning, never pass, never says "agreed"
+    sw_all_inc = _sweeps_for([
+        [(0, 1, 491.0, 493.0, None), (1, 2, 535.0, 537.0, None)] for _ in range(3)
+    ])
+    rep_inc = run_pre_export_sanity_checks(sw_all_inc)
+    assert not rep_inc.has_blocks
+    chk_inc = next(c for c in rep_inc.check_lines if c.code == "segment_overlap")
+    assert chk_inc.status == "warning"
+    assert "agreed" not in chk_inc.summary.lower()
+    assert "2" in chk_inc.summary
+    assert any(w.code == "segment_overlap_inconclusive" and "492" in w.detail and "536" in w.detail for w in rep_inc.warnings)
+
+    # 2. Mix of pass and inconclusive -> warning naming 1 join and its frequency
+    sw_mix = _sweeps_for([
+        [(0, 1, 491.0, 493.0, 0.2), (1, 2, 535.0, 537.0, None)],
+        [(0, 1, 491.0, 493.0, -0.3), (1, 2, 535.0, 537.0, None)],
+        [(0, 1, 491.0, 493.0, 0.1), (1, 2, 535.0, 537.0, None)],
+    ])
+    rep_mix = run_pre_export_sanity_checks(sw_mix)
+    assert not rep_mix.has_blocks
+    chk_mix = next(c for c in rep_mix.check_lines if c.code == "segment_overlap")
+    assert chk_mix.status == "warning"
+    assert "agreed" not in chk_mix.summary.lower()
+    assert "536" in chk_mix.summary
+    assert any(w.code == "segment_overlap_inconclusive" and "1" in w.detail and "536" in w.detail for w in rep_mix.warnings)
+
+    # 3. [8, 8, 0.5] -> INCONSISTENT warning
+    sw_88 = _sweeps_for([
+        [(0, 1, 491.0, 493.0, d)] for d in (8.0, 8.0, 0.5)
+    ])
+    rep_88 = run_pre_export_sanity_checks(sw_88)
+    assert not rep_88.has_blocks
+    assert rep_88.boundary_summaries[0].status == BoundaryStatus.INCONSISTENT
+    chk_88 = next(c for c in rep_88.check_lines if c.code == "segment_overlap")
+    assert chk_88.status == "warning"
+    assert "agreed" not in chk_88.summary.lower()
+    assert any(w.code == "segment_overlap_inconsistent" and "492" in w.detail for w in rep_88.warnings)
+
+    # 4. [+8, -8, +8, -8] -> INCONSISTENT warning
+    sw_alt = _sweeps_for([
+        [(0, 1, 535.0, 537.0, d)] for d in (8.0, -8.0, 8.0, -8.0)
+    ])
+    rep_alt = run_pre_export_sanity_checks(sw_alt)
+    assert not rep_alt.has_blocks
+    assert rep_alt.boundary_summaries[0].status == BoundaryStatus.INCONSISTENT
+    chk_alt = next(c for c in rep_alt.check_lines if c.code == "segment_overlap")
+    assert chk_alt.status == "warning"
+    assert "agreed" not in chk_alt.summary.lower()
+    assert any(w.code == "segment_overlap_inconsistent" and "536" in w.detail for w in rep_alt.warnings)
+
+    # 5. Clean pass -> PASS, zero overlap warnings, says median difference within 3 dB
+    sw_pass = _sweeps_for([
+        [(0, 1, 491.0, 493.0, d)] for d in (0.3, -0.4, 0.2, 0.1)
+    ])
+    rep_pass = run_pre_export_sanity_checks(sw_pass)
+    assert not rep_pass.has_blocks
+    assert not rep_pass.warnings
+    chk_pass = next(c for c in rep_pass.check_lines if c.code == "segment_overlap")
+    assert chk_pass.status == "pass"
+    assert "median" in chk_pass.summary.lower() and "3 dB" in chk_pass.summary
+
+    # SanityCheckPanel displays INCONSISTENT count and label
+    panel = SanityCheckPanel()
+    panel.update_summaries(rep_alt.boundary_summaries)
+    assert "INCONSISTENT: 1" in panel._summary_label.text()
+    assert panel.table.item(0, 3).text() == "INCONSISTENT"
+
+    # Metadata sidecar records inconsistent status
+    meta_dict = rep_alt.to_dict()
+    assert meta_dict["boundaries"][0]["status"] == "inconsistent"
+    assert any(w["code"] == "segment_overlap_inconsistent" for w in meta_dict["warnings"])
+    assert "—" not in chk_inc.summary and "—" not in chk_alt.summary

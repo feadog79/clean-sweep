@@ -2237,7 +2237,15 @@ class MainWindow(QMainWindow):
         from pedestal_rf.devices.segmented import BoundaryStatus
 
         failed = [b for b in summaries if b.status == BoundaryStatus.FAIL]
+        inconsistent = [b for b in summaries if b.status == BoundaryStatus.INCONSISTENT]
+        inconclusive = [b for b in summaries if b.status == BoundaryStatus.INCONCLUSIVE]
         provisional = [b for b in summaries if b.status == BoundaryStatus.PROVISIONAL]
+
+        def _fmt_locs(bounds: list[SessionBoundarySummary]) -> str:
+            return ", ".join(
+                f"{0.5 * (b.overlap_start_mhz + b.overlap_stop_mhz):.1f} MHz" for b in bounds
+            )
+
         if failed:
             self._overlap_banner.setText("🛑 " + " | ".join(b.summary for b in failed[:2]))
             self._overlap_banner.setStyleSheet(
@@ -2245,9 +2253,17 @@ class MainWindow(QMainWindow):
                 "border-radius: 6px; padding: 6px 10px; font-weight: 700; font-size: 12px;"
             )
             self._overlap_banner.setVisible(True)
-        elif provisional:
+        elif inconsistent or inconclusive or provisional:
+            parts: list[str] = []
+            if inconsistent:
+                parts.append(f"{len(inconsistent)} inconsistent ({_fmt_locs(inconsistent)})")
+            if inconclusive:
+                parts.append(f"{len(inconclusive)} inconclusive ({_fmt_locs(inconclusive)})")
+            if provisional:
+                min_p = min(b.conclusive_passes for b in provisional)
+                parts.append(f"{len(provisional)} provisional ({min_p}/3 passes)")
             self._overlap_banner.setText(
-                f"⚠ Segment overlap verification provisional ({provisional[0].conclusive_passes}/3 passes). Record longer before exporting."
+                "⚠ Segment overlap needs review: " + "; ".join(parts) + "."
             )
             self._overlap_banner.setStyleSheet(
                 "background-color: #854d0e; color: #fef9c3; border: 2px solid #facc15; "

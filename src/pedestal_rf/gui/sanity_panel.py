@@ -25,6 +25,7 @@ from pedestal_rf.platform_utils import mono_font_families
 _STATUS_COLORS: dict[BoundaryStatus, QColor] = {
     BoundaryStatus.PASS: QColor(DARK.success),
     BoundaryStatus.FAIL: QColor(DARK.danger),
+    BoundaryStatus.INCONSISTENT: QColor(DARK.warning),
     BoundaryStatus.PROVISIONAL: QColor(DARK.warning),
     BoundaryStatus.INCONCLUSIVE: QColor(DARK.accent_text),
 }
@@ -32,6 +33,7 @@ _STATUS_COLORS: dict[BoundaryStatus, QColor] = {
 _STATUS_LABELS: dict[BoundaryStatus, str] = {
     BoundaryStatus.PASS: "PASS",
     BoundaryStatus.FAIL: "FAIL (Blocked)",
+    BoundaryStatus.INCONSISTENT: "INCONSISTENT",
     BoundaryStatus.PROVISIONAL: "PROVISIONAL (<3)",
     BoundaryStatus.INCONCLUSIVE: "INCONCLUSIVE",
 }
@@ -112,12 +114,13 @@ class SanityCheckPanel(QFrame):
 
         self.setVisible(True)
         n_fail = sum(1 for b in summaries if b.status == BoundaryStatus.FAIL)
+        n_incons = sum(1 for b in summaries if b.status == BoundaryStatus.INCONSISTENT)
         n_prov = sum(1 for b in summaries if b.status == BoundaryStatus.PROVISIONAL)
         n_inc = sum(1 for b in summaries if b.status == BoundaryStatus.INCONCLUSIVE)
         n_pass = sum(1 for b in summaries if b.status == BoundaryStatus.PASS)
         self._summary_label.setText(
-            f"{len(summaries)} boundaries (PASS: {n_pass}, PROVISIONAL: {n_prov}, "
-            f"INCONCLUSIVE: {n_inc}, FAIL: {n_fail})"
+            f"{len(summaries)} boundaries (PASS: {n_pass}, INCONSISTENT: {n_incons}, "
+            f"PROVISIONAL: {n_prov}, INCONCLUSIVE: {n_inc}, FAIL: {n_fail})"
         )
 
         for row, b in enumerate(summaries):

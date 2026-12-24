@@ -116,9 +116,9 @@ def test_evaluate_boundary_passes_consistency_rules() -> None:
     assert med1 == pytest.approx(4.0, abs=0.05)
     assert same1 == 4
 
-    # 2. 2/3 same direction (66.7% < 80%) -> PASS
+    # 2. 2/3 same direction (66.7% < 80%) with median > 3 dB -> INCONSISTENT (not FAIL, not PASS)
     st2, med2, same2 = evaluate_boundary_passes([4.8, 5.1, -3.9])
-    assert st2 == BoundaryStatus.PASS
+    assert st2 == BoundaryStatus.INCONSISTENT
     assert med2 == pytest.approx(4.8, abs=0.05)
     assert same2 == 2
 
@@ -157,7 +157,7 @@ def test_simulated_multipass_fail_pass_and_inconclusive() -> None:
     assert rep_fail.blocks[0].code == "segment_overlap_mismatch"
     assert rep_fail.boundary_summaries[0].status == BoundaryStatus.FAIL
 
-    # (b) Random +/-5 dB variation across passes -> must pass
+    # (b) Large alternating variation (4/5 > 3 dB) -> INCONSISTENT (warning, not hard block)
     drv_var = SimulatedDriver(sweep_interval_s=0.01, seed=102, dtv_channels=(), carriers=())
     drv_var.connect()
     drv_var.configure(450_000_000, 616_000_000, 1661, rbw=100.0, attenuation=0, segment_size=450)
@@ -165,7 +165,9 @@ def test_simulated_multipass_fail_pass_and_inconclusive() -> None:
     var_sweeps = [drv_var.generate_sweep(now=200.0 + i) for i in range(5)]
     rep_var = run_pre_export_sanity_checks(var_sweeps)
     assert not rep_var.has_blocks
-    assert all(b.status == BoundaryStatus.PASS for b in rep_var.boundary_summaries)
+    assert rep_var.boundary_summaries[0].status == BoundaryStatus.INCONSISTENT
+    assert all(b.status == BoundaryStatus.PASS for b in rep_var.boundary_summaries[1:])
+    assert any(w.code == "segment_overlap_inconsistent" for w in rep_var.warnings)
 
     # (c) Wideband signal completely covering the first join (e.g. 488..496 MHz at -60 dBm) -> inconclusive
     drv_inc = SimulatedDriver(sweep_interval_s=0.01, seed=103, dtv_channels=(), carriers=())
@@ -213,6 +215,30 @@ def test_rbw_for_step_and_ratio_warnings() -> None:
     assert rbw_for_step(25.0) == 30.0
     assert rbw_for_step(100.0) == 100.0
     assert rbw_for_step(0.1) == 0.2
+
+
+def test_overlap_join_inconsistent_and_inconclusive_rules() -> None:
+    # 1. [8, 8, 0.5] -> 2/3 same side (< 80%), median 8.0 > 3 -> INCONSISTENT
+    st_a, med_a, same_a = evaluate_boundary_passes([8.0, 8.0, 0.5])
+    assert st_a == BoundaryStatus.INCONSISTENT
+    assert med_a == pytest.approx(8.0)
+    assert same_a == 2
+
+    # 2. [+8, -8, +8, -8] -> median 0.0 <= 3, but 4/4 (>= 50%) exceed 3 -> INCONSISTENT
+    st_b, med_b, same_b = evaluate_boundary_passes([8.0, -8.0, 8.0, -8.0])
+    assert st_b == BoundaryStatus.INCONSISTENT
+    assert med_b == pytest.approx(0.0)
+    assert same_b == 2
+
+    # 3. Clean pass -> PASS
+    st_c, med_c, _ = evaluate_boundary_passes([0.3, -0.4, 0.2, 0.1])
+    assert st_c == BoundaryStatus.PASS
+    assert med_c == pytest.approx(0.15)
+
+    # 4. All inconclusive -> INCONCLUSIVE
+    st_d, med_d, _ = evaluate_boundary_passes([None, None, None])
+    assert st_d == BoundaryStatus.INCONCLUSIVE
+    assert med_d is None
     assert rbw_for_step(1000.0) == 850.0
     assert points_for_step(450_000_000, 616_000_000, 100_000.0) == 1661
 

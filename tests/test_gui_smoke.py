@@ -1331,3 +1331,69 @@ def test_connect_with_rejected_settings_stays_connected_marks_pending_and_blocks
             win._on_disconnect_clicked()
         win.close()
         qapp.processEvents()
+
+
+def test_loading_or_saving_preset_does_not_relabel_captured_data(
+    qapp, tmp_path: Path, monkeypatch
+) -> None:
+    import json
+
+    from PySide6.QtWidgets import QInputDialog
+
+    from pedestal_rf.presets import CheckProfile
+
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        presets_by_name = {p.name: p for p in win._preset_store.all_presets()}
+        uhf_fast = presets_by_name["UHF Mic Coordination (fast)"]
+        fm_preset = presets_by_name["FM Broadcast"]
+        assert uhf_fast.check_profile == CheckProfile.COORDINATION
+        assert fm_preset.check_profile == CheckProfile.SURVEY
+
+        win._apply_preset(uhf_fast)
+        win._driver_combo.setCurrentIndex(win._driver_combo.findData("simulated"))
+        win._on_connect_clicked()
+        assert win._driver is not None and win._driver.is_connected
+
+        # Capture a sweep under UHF Mic Coordination (fast)
+        sweep = win._driver.generate_sweep()
+        win._on_sweep_received(sweep)
+        assert len(win._captured_sweeps) == 1
+
+        # Load FM Broadcast for the NEXT scan
+        win._apply_preset(fm_preset)
+        assert win._active_preset.name == "FM Broadcast"
+        assert win._effective_data_preset().name == "UHF Mic Coordination (fast)"
+
+        _, report = win._snapshot_for_export(AggregationMode.MAX_HOLD)
+        assert report.check_profile == CheckProfile.COORDINATION
+
+        out_csv = tmp_path / "uhf_after_load.csv"
+        res = win.export_wwb_to_path(out_csv, allow_simulated=True)
+        assert res is not None and res.metadata_path is not None
+        meta = json.loads(res.metadata_path.read_text(encoding="utf-8"))
+        assert meta["preset_name"] == "UHF Mic Coordination (fast)"
+
+        # Save a new custom preset while old data is still in memory
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **kw: ("My New Preset", True))
+        win._on_save_preset()
+        assert win._active_preset.name == "My New Preset"
+        assert win._effective_data_preset().name == "UHF Mic Coordination (fast)"
+
+        out_csv_2 = tmp_path / "uhf_after_save.csv"
+        res2 = win.export_wwb_to_path(out_csv_2, allow_simulated=True)
+        assert res2 is not None and res2.metadata_path is not None
+        meta2 = json.loads(res2.metadata_path.read_text(encoding="utf-8"))
+        assert meta2["preset_name"] == "UHF Mic Coordination (fast)"
+
+        # After clearing/resetting session, effective data preset becomes the active preset
+        win._reset_session_state()
+        assert win._effective_data_preset().name == "My New Preset"
+        win._apply_preset(fm_preset)
+        assert win._effective_data_preset().name == "FM Broadcast"
+    finally:
+        win._stop_worker()
+        if win._driver is not None and win._driver.is_connected:
+            win._on_disconnect_clicked()
+        win.close()
+        qapp.processEvents()

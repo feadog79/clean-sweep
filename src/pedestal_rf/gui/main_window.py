@@ -372,6 +372,7 @@ class MainWindow(QMainWindow):
         self._last_planned_joins: list[tuple[float, float]] = []
         self._last_safety_level: SafetyLevel = SafetyLevel.OK
         self._active_preset: ScanPreset = self._preset_store.all_presets()[0]
+        self._session_preset: ScanPreset | None = None
         self._center_span_active: bool = False
         self._fixed_span_mhz: float = 2.0
         self._last_estimated_sweep_s: float = 0.0
@@ -1278,6 +1279,7 @@ class MainWindow(QMainWindow):
         self._captured_sweeps.clear()
         self._total_sweep_count = 0
         self._session_recording_path = None
+        self._session_preset = None
         self._last_measured_sweep_s = None
         self._recent_sweep_times.clear()
         self._spectrum_widget.reset_traces()
@@ -1805,7 +1807,7 @@ class MainWindow(QMainWindow):
         has_tv_grid = bool(preset.channel_grids)
         self._chk_detected_tv.setChecked(has_tv_grid)
         self._spectrum_widget.set_show_detected_tv(has_tv_grid)
-        if not has_tv_grid:
+        if not has_tv_grid and len(self._captured_sweeps) == 0:
             self._spectrum_widget.set_detected_tv_channels([])
         self._chk_tv_overlay.setChecked(bool(preset.default_tv_overlay))
         self._chk_tband.setChecked(bool(preset.default_tband_overlay))
@@ -2475,6 +2477,7 @@ class MainWindow(QMainWindow):
         else:
             self._total_sweep_count = 0
             self._session_recording_path = None
+            self._session_preset = None
         self._status_sweep.setText(f"Sweeps: {self._total_sweep_count}")
         self._update_sanity_panel_and_overlap_banner()
         self._update_controls_state()
@@ -2999,6 +3002,8 @@ class MainWindow(QMainWindow):
             self._status_conn.setText(msg)
             QMessageBox.warning(self, "Scan Still Running", msg)
             return False
+        if not self._captured_sweeps:
+            self._session_preset = self._active_preset
         worker = AcquisitionWorker(self._driver, parent=self)
         worker.sweep_received.connect(
             lambda sweep, w=worker: self._on_worker_sweep_received(w, sweep)
@@ -3062,6 +3067,8 @@ class MainWindow(QMainWindow):
         self._on_sweep_received(sweep)
 
     def _on_sweep_received(self, sweep: Sweep) -> None:
+        if self._session_preset is None:
+            self._session_preset = self._active_preset
         self._total_sweep_count += 1
         self._captured_sweeps.append(sweep)
         if self._active_preset is not None:
@@ -3237,8 +3244,13 @@ class MainWindow(QMainWindow):
         self._update_rbw_and_step_display()
         self._mark_settings_dirty()
 
+    def _effective_data_preset(self) -> ScanPreset:
+        if self._captured_sweeps and self._session_preset is not None:
+            return self._session_preset
+        return self._active_preset
+
     def _update_detected_tv_overlay(self) -> None:
-        preset = self._active_preset
+        preset = self._effective_data_preset()
         max_hold = self._spectrum_widget._max_hold_dbm
         freqs_hz = self._spectrum_widget._freqs_hz
         if preset is None or not preset.channel_grids or max_hold is None or freqs_hz is None:
@@ -3548,7 +3560,7 @@ class MainWindow(QMainWindow):
         report = run_pre_export_sanity_checks(
             sweeps_snapshot,
             aggregation=mode,
-            preset=self._active_preset,
+            preset=self._effective_data_preset(),
             run_rfe_integrity=rfe_flag,
         )
         return sweeps_snapshot, report
@@ -3587,7 +3599,7 @@ class MainWindow(QMainWindow):
             allow_warnings=allow_warnings,
             write_metadata_sidecar=write_sidecar,
             sanity_report=report,
-            preset=self._active_preset,
+            preset=self._effective_data_preset(),
             allow_simulated=allow_simulated,
             total_sweeps_captured=self._total_sweep_count,
             recording_file=rec_path.name if rec_path is not None else None,
@@ -3626,9 +3638,10 @@ class MainWindow(QMainWindow):
             return
 
         prefs = self._export_prefs_store.prefs
+        data_preset = self._effective_data_preset()
         default_fmt = prefs.resolve_format_for_preset(
-            self._active_preset.name,
-            self._active_preset.check_profile,
+            data_preset.name,
+            data_preset.check_profile,
         )
         is_sim = is_simulated_scan(tuple(self._captured_sweeps), self._device_info)
         rec_path = self._active_recording_path()
@@ -3642,7 +3655,7 @@ class MainWindow(QMainWindow):
             initial_label=self._session_label or prefs.last_label,
             initial_antenna=self._session_antenna or prefs.last_antenna,
             initial_location=self._session_location or prefs.last_location,
-            check_profile=self._active_preset.check_profile,
+            check_profile=data_preset.check_profile,
             initial_threshold_db=prefs.signal_threshold_db,
             initial_include_waterfall=prefs.include_waterfall_in_pdf,
             is_simulated=is_sim,
@@ -3662,7 +3675,7 @@ class MainWindow(QMainWindow):
             last_antenna=choice.antenna,
             last_location=choice.location,
             format_by_preset=prefs.with_preset_format(
-                self._active_preset.name, choice.export_format
+                data_preset.name, choice.export_format
             ),
             signal_threshold_db=choice.signal_threshold_db,
             include_waterfall_in_pdf=choice.include_waterfall,
@@ -3735,7 +3748,7 @@ class MainWindow(QMainWindow):
                         allow_warnings=True,
                         write_metadata_sidecar=choice.write_sidecar,
                         sanity_report=report,
-                        preset=self._active_preset,
+                        preset=data_preset,
                         unit_verification=self._current_verification_dict(),
                         total_sweeps_captured=self._total_sweep_count,
                         recording_file=rec_file,
@@ -3753,7 +3766,7 @@ class MainWindow(QMainWindow):
                         allow_warnings=True,
                         write_metadata_sidecar=choice.write_sidecar,
                         sanity_report=report,
-                        preset=self._active_preset,
+                        preset=data_preset,
                         unit_verification=self._current_verification_dict(),
                         total_sweeps_captured=self._total_sweep_count,
                         recording_file=rec_file,
@@ -3810,7 +3823,7 @@ class MainWindow(QMainWindow):
                 pdf_res = export_survey_report_pdf(
                     path_obj,
                     sweeps_snapshot,
-                    preset=self._active_preset,
+                    preset=data_preset,
                     device_info=self._device_info,
                     sanity_report=report,
                     signal_threshold_db=choice.signal_threshold_db,
@@ -3843,7 +3856,7 @@ class MainWindow(QMainWindow):
                         antenna=antenna,
                         location=location,
                         sanity_report=report,
-                        preset_name=self._active_preset.name,
+                        preset_name=data_preset.name,
                         is_simulated=True,
                         scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
                         total_sweeps_captured=self._total_sweep_count,
@@ -3889,7 +3902,7 @@ class MainWindow(QMainWindow):
                     sweeps_snapshot,
                     aggregation=mode,
                     threshold_db=choice.signal_threshold_db,
-                    preset=self._active_preset,
+                    preset=data_preset,
                     internal_spurs=self._active_internal_spurs,
                     tv_stations=self._last_overlay_result.stations if self._last_overlay_result is not None else (),
                 )
@@ -3910,7 +3923,7 @@ class MainWindow(QMainWindow):
                         antenna=antenna,
                         location=location,
                         sanity_report=None,
-                        preset_name=self._active_preset.name,
+                        preset_name=data_preset.name,
                         is_simulated=True,
                         scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
                         total_sweeps_captured=self._total_sweep_count,
@@ -4046,7 +4059,7 @@ class MainWindow(QMainWindow):
                     from pedestal_rf.report_pdf import render_survey_plot_pixmap
 
                     raw_pix = render_survey_plot_pixmap(
-                        sweeps_snapshot, preset=self._active_preset, width=1280, height=620
+                        sweeps_snapshot, preset=data_preset, width=1280, height=620
                     )
                 else:
                     raw_pix = self._spectrum_widget.grab()
@@ -4081,7 +4094,7 @@ class MainWindow(QMainWindow):
                         antenna=antenna,
                         location=location,
                         sanity_report=None,
-                        preset_name=self._active_preset.name,
+                        preset_name=data_preset.name,
                         is_simulated=True,
                         scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
                         total_sweeps_captured=self._total_sweep_count,

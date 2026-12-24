@@ -14,6 +14,16 @@ All notable changes to Pedestal RF are documented in this file.
 ### Added
 - One-time first-launch migration from legacy `Clean Sweep`, `tinySA-RF-Capture`, and `tinySA RF Capture` app data folders (recorded via `legacy_migration_done` in `settings.json` and logged to `pedestal-rf.log`).
 
+### Fixed
+- Made the maximum safe input level model-dependent: `+6 dBm` for the tinySA Ultra family (and unknown models), `+10 dBm` for the original tinySA Basic, and no invented numeric limit for RF Explorer (kept `-10 dBm` and `-3 dBm` warning thresholds).
+- Added `INCONSISTENT` segment join status (3+ conclusive passes, not `FAIL`, with median difference over 3 dB or at least half of passes over 3 dB in either direction); warned without blocking on `INCONCLUSIVE` and `INCONSISTENT` joins with affected counts and frequencies, and reported joins as agreed only when every join is `PASS` (median within 3 dB).
+- Guarded all acquisition worker signals by worker identity and stopped starting replacement workers or dropping thread references if the previous worker fails to stop, preventing live-scan tracking loss when clicking Apply or starting recording.
+- Applied pending RF settings and reset the session before starting a recording (stopping and restarting safely when already streaming), blocked recording if settings are invalid, and kept suggested filenames aligned with the recorded range.
+- Recovered every complete sweep before damage when opening or replaying truncated `.jsonl.gz` and `.jsonl` recordings, notified the user of the incomplete file and recovered count, reported unreadable files clearly without tracebacks, and never modified the damaged file.
+- Used sweep capture timestamps in local time for Survey Report PDFs, PNG snapshots, WSM CSV headers, `.meta.json` sidecars, and default filenames, labeling export time separately.
+- Loaded valid presets individually when `presets.json` contains damaged entries (including `TypeError` cases), created a timestamped backup before overwriting damaged or unreadable files, showed a warning banner with skipped count and backup path, and wrote preset saves atomically.
+- Snapped fine-step WWB resampling to the nearest 25 kHz grid point instead of flooring to the lower edge, eliminating downward peak bias while keeping peak-hold, even 25 kHz spacing, ascending order, and bounds inside the scanned range.
+
 ## [0.2.0] - 2026-12-19
 
 Beta release tested on tinySA Ultra+ ZS406 only. Other tinySA models and RF Explorer support are untested.

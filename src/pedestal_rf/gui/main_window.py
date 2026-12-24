@@ -106,6 +106,8 @@ from pedestal_rf.export_wwb import (
     export_sweeps_to_wwb_csv,
     is_simulated_scan,
     run_pre_export_sanity_checks,
+    scan_datetime_local,
+    scan_timestamp_epoch,
     write_export_metadata_sidecar,
 )
 from pedestal_rf.gui.export_dialogs import (
@@ -3574,6 +3576,7 @@ class MainWindow(QMainWindow):
         latest = sweeps_snapshot[-1]
         start_mhz = float(min(latest.frequencies_hz[0], latest.frequencies_hz[-1])) / 1e6
         stop_mhz = float(max(latest.frequencies_hz[0], latest.frequencies_hz[-1])) / 1e6
+        scan_dt = scan_datetime_local(sweeps_snapshot)
         venue = choice.location or choice.label
         label = choice.label
         antenna = choice.antenna
@@ -3607,6 +3610,7 @@ class MainWindow(QMainWindow):
                 venue=venue,
                 trace_label=format_aggregation_label(mode),
                 extension=".csv",
+                now=scan_dt,
             )
             title = (
                 "Export Sennheiser WSM CSV"
@@ -3683,6 +3687,7 @@ class MainWindow(QMainWindow):
                 trace_label="Survey Report",
                 extension=".pdf",
                 is_simulated=is_sim,
+                now=scan_dt,
             )
             path_str, _ = QFileDialog.getSaveFileName(
                 self, "Save Survey Report", default_name, "PDF Document (*.pdf)"
@@ -3761,6 +3766,7 @@ class MainWindow(QMainWindow):
                 trace_label="Signals",
                 extension=".csv",
                 is_simulated=is_sim,
+                now=scan_dt,
             )
             path_str, _ = QFileDialog.getSaveFileName(
                 self, "Export Signal List CSV", default_name, "CSV File (*.csv)"
@@ -3833,6 +3839,7 @@ class MainWindow(QMainWindow):
                 trace_label=format_aggregation_label(mode),
                 extension=".csv",
                 is_simulated=is_sim,
+                now=scan_dt,
             )
             path_str, _ = QFileDialog.getSaveFileName(
                 self, "Export Analysis CSV", default_name, "CSV File (*.csv)"
@@ -3862,6 +3869,7 @@ class MainWindow(QMainWindow):
                 trace_label="Session",
                 extension=".jsonl.gz",
                 is_simulated=is_sim,
+                now=scan_dt,
             )
             path_str, _ = QFileDialog.getSaveFileName(
                 self,
@@ -3907,6 +3915,7 @@ class MainWindow(QMainWindow):
                 trace_label=format_aggregation_label(mode),
                 extension=".png",
                 is_simulated=is_sim,
+                now=scan_dt,
             )
             path_str, _ = QFileDialog.getSaveFileName(
                 self, "Save Spectrum Snapshot", default_name, "PNG Image (*.png)"
@@ -3918,10 +3927,10 @@ class MainWindow(QMainWindow):
                 if out_path.suffix.lower() != ".png":
                     out_path = out_path.with_suffix(".png")
                 out_path.parent.mkdir(parents=True, exist_ok=True)
+                sweeps_snapshot, _ = self._snapshot_for_export(mode)
                 if choice.light_theme:
                     from pedestal_rf.report_pdf import render_survey_plot_pixmap
 
-                    sweeps_snapshot, _ = self._snapshot_for_export(mode)
                     raw_pix = render_survey_plot_pixmap(
                         sweeps_snapshot, preset=self._active_preset, width=1280, height=620
                     )
@@ -3929,7 +3938,7 @@ class MainWindow(QMainWindow):
                     raw_pix = self._spectrum_widget.grab()
                 range_text = f"{start_mhz:.1f} to {stop_mhz:.1f} MHz"
                 trace_text = format_aggregation_label(mode)
-                stamp_text = datetime.now().strftime("%Y-%m-%d %H:%M")
+                stamp_text = scan_datetime_local(sweeps_snapshot).strftime("%Y-%m-%d %H:%M")
                 annotated = render_spectrum_snapshot_pixmap(
                     raw_pix,
                     filename=out_path.name,
@@ -3960,6 +3969,7 @@ class MainWindow(QMainWindow):
                         sanity_report=None,
                         preset_name=self._active_preset.name,
                         is_simulated=True,
+                        scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
                     )
                 show_export_complete_dialog(
                     self,

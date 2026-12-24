@@ -32,6 +32,7 @@ from pedestal_rf.export_wwb import (
     aggregate_sweeps,
     is_simulated_scan,
     run_pre_export_sanity_checks,
+    scan_datetime_local,
 )
 from pedestal_rf.models import DeviceInfo, Sweep
 from pedestal_rf.overlays.fcc_tv import TvStation
@@ -292,13 +293,15 @@ def _draw_footer(
     filename: str,
     page_num: int,
     total_pages: int,
+    exported_at: datetime | None = None,
 ) -> None:
     painter.setPen(QPen(QColor("#cbd5e1"), 0.8))
     y = page_h - 28.0
     painter.drawLine(QPointF(0, y - 6), QPointF(page_w, y - 6))
     painter.setFont(_pdf_font(8))
     painter.setPen(QColor("#475569"))
-    left = f"{APP_NAME} v{app_version} | {filename}"
+    exp_part = f" | Exported {exported_at.strftime('%Y-%m-%d %H:%M')}" if exported_at else ""
+    left = f"{APP_NAME} v{app_version}{exp_part} | {filename}"
     right = f"Page {page_num} of {total_pages}"
     painter.drawText(QRectF(0, y, page_w * 0.82, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, left)
     painter.drawText(QRectF(page_w * 0.82, y, page_w * 0.18, 20), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, right)
@@ -381,7 +384,9 @@ def export_survey_report_pdf(
     preset_text = preset.name if preset is not None else "Custom scan"
     base_title = session_label.strip() or (preset.name if preset is not None else "RF Spectrum Survey")
     title_text = f"[SIMULATED] {base_title}" if (sim and "SIMULATED" not in base_title.upper()) else base_title
-    date_text = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    scan_dt = scan_datetime_local(sweeps)
+    export_dt = datetime.now().astimezone()
+    date_text = scan_dt.strftime("%Y-%m-%d %H:%M:%S")
 
     spec_pix = (
         plot_pixmap
@@ -465,7 +470,7 @@ def export_survey_report_pdf(
 
         # 2-column Metadata Header Block
         meta_rows_left = [
-            ("Date / Time", date_text),
+            ("Scan Date", date_text),
             ("Location", location.strip() or "(not set)"),
             ("Antenna", antenna.strip() or "(not set)"),
             ("Device / FW", dev_fw_display),
@@ -641,6 +646,7 @@ def export_survey_report_pdf(
             filename=out_path.name,
             page_num=1,
             total_pages=total_pages,
+            exported_at=export_dt,
         )
 
         # Optional Page 2: Waterfall spectrogram
@@ -668,6 +674,7 @@ def export_survey_report_pdf(
                 filename=out_path.name,
                 page_num=2,
                 total_pages=total_pages,
+                exported_at=export_dt,
             )
     finally:
         painter.end()

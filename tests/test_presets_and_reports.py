@@ -475,3 +475,83 @@ def test_i_export_defaults_by_check_profile_and_per_preset_memory(qapp, tmp_path
         assert dlg._export_ok_btn.isEnabled()
     finally:
         dlg.close()
+
+
+def test_old_replayed_session_uses_scan_date_not_export_date(qapp, tmp_path: Path) -> None:
+    import json
+    import shutil
+    import subprocess
+    from datetime import datetime, timezone
+
+    from pedestal_rf.export_wwb import (
+        build_default_export_filename,
+        export_sweeps_to_generic_csv,
+        export_sweeps_to_wsm_csv,
+        export_sweeps_to_wwb_csv,
+        scan_datetime_local,
+    )
+    from pedestal_rf.recording import SessionRecorder, load_session
+
+    old_utc = datetime(2026, 11, 24, 14, 30, 0, tzinfo=timezone.utc)
+    old_local = old_utc.astimezone()
+    old_date_str = old_local.strftime("%Y-%m-%d")
+    old_ts = old_utc.timestamp()
+
+    freqs_hz = np.linspace(470e6, 512e6, 421, dtype=np.float64)
+    settings = SweepSettings(470_000_000, 512_000_000, 421, rbw_khz=100.0, lna=False, attenuation_db=0)
+    dev = DeviceInfo("tinySA4-old", "tinySA Ultra+ ZS406", "v1.4-217", "ZS406", "/dev/cu.test", "tinysa")
+
+    session_path = tmp_path / "old_scan.jsonl.gz"
+    with SessionRecorder(session_path, dev, notes="Month-old show") as rec:
+        for i in range(3):
+            rec.write_sweep(
+                Sweep(
+                    timestamp=old_ts + i * 2.0,
+                    frequencies_hz=freqs_hz,
+                    amplitudes_dbm=np.full(421, -94.0),
+                    device_id=dev.device_id,
+                    firmware_version=dev.firmware_version,
+                    settings=settings,
+                    raw_mode="scanraw",
+                )
+            )
+    _meta, sweeps = load_session(session_path)
+
+    # 1. Helper returns local scan datetime matching 2026-11-24
+    assert scan_datetime_local(sweeps).strftime("%Y-%m-%d") == old_date_str
+    fname = build_default_export_filename(470.0, 512.0, now=scan_datetime_local(sweeps))
+    assert fname.startswith(old_date_str)
+
+    # 2. Survey Report PDF shows Scan Date = 2026-11-24 (and labels export date separately)
+    pdf_path = tmp_path / "old_report.pdf"
+    export_survey_report_pdf(pdf_path, sweeps, device_info=dev, session_label="Old Scan")
+    if shutil.which("pdftotext"):
+        proc = subprocess.run(["pdftotext", str(pdf_path), "-"], capture_output=True, text=True)
+        assert proc.returncode == 0
+        pdf_text = proc.stdout
+        assert old_date_str in pdf_text
+        assert "Scan Date" in pdf_text
+        assert "Exported" in pdf_text
+    else:
+        pytest.fail("pdftotext not available to inspect Survey Report PDF text")
+
+    # 3. WWB CSV .meta.json uses scan timestamp for date_utc / local_date and today for exported_at_utc
+    wwb_res = export_sweeps_to_wwb_csv(tmp_path / "old_wwb.csv", sweeps, device_info=dev)
+    assert wwb_res.metadata_path is not None
+    wwb_meta = json.loads(wwb_res.metadata_path.read_text(encoding="utf-8"))
+    assert wwb_meta["date_utc"].startswith("2026-11-24T14:30:00")
+    assert wwb_meta["local_date"].startswith(old_date_str)
+    assert wwb_meta["exported_at_utc"][:10] != "2026-11-24"
+
+    # 4. WSM CSV header Date/Time uses old local scan timestamp
+    wsm_res = export_sweeps_to_wsm_csv(tmp_path / "old_wsm.csv", sweeps, device_info=dev)
+    wsm_lines = wsm_res.output_path.read_text(encoding="ascii").splitlines()
+    assert f'"{old_date_str} ' in wsm_lines[1]
+
+    # 5. Analysis CSV .meta.json uses scan timestamp
+    gen_res = export_sweeps_to_generic_csv(
+        tmp_path / "old_gen.csv", sweeps, device_info=dev, write_metadata_sidecar=True
+    )
+    gen_meta = json.loads(Path(str(gen_res.output_path) + ".meta.json").read_text(encoding="utf-8"))
+    assert gen_meta["date_utc"].startswith("2026-11-24T14:30:00")
+    assert gen_meta["local_date"].startswith(old_date_str)

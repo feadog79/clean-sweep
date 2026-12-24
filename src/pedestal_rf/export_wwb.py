@@ -1246,6 +1246,32 @@ def build_default_export_filename(
     return " ".join(parts) + ext
 
 
+def scan_timestamp_epoch(sweeps: Sequence[Sweep]) -> float | None:
+    """Return the earliest finite positive sweep timestamp from `sweeps`, or None."""
+    valid = [
+        float(sw.timestamp)
+        for sw in sweeps
+        if sw.timestamp is not None and math.isfinite(float(sw.timestamp)) and float(sw.timestamp) > 0.0
+    ]
+    return min(valid) if valid else None
+
+
+def scan_datetime_utc(sweeps: Sequence[Sweep]) -> datetime:
+    """Return scan capture datetime in UTC (falls back to current time only if unavailable)."""
+    ts = scan_timestamp_epoch(sweeps)
+    if ts is not None:
+        return datetime.fromtimestamp(ts, tz=timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+def scan_datetime_local(sweeps: Sequence[Sweep]) -> datetime:
+    """Return scan capture datetime in local time (falls back to current time only if unavailable)."""
+    ts = scan_timestamp_epoch(sweeps)
+    if ts is not None:
+        return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone()
+    return datetime.now().astimezone()
+
+
 def write_export_metadata_sidecar(
     out_path: Path,
     *,
@@ -1266,10 +1292,17 @@ def write_export_metadata_sidecar(
     unit_verification: dict[str, Any] | None = None,
     hardware_warnings: tuple[str, ...] = (),
     is_simulated: bool = False,
+    scan_timestamp: float | None = None,
 ) -> Path:
-    """Write `<file>.meta.json` scan metadata sidecar with schema_version and app_version."""
+    """Write `<file>.meta.json` scan metadata sidecar with scan date and export date."""
     now_utc = datetime.now(timezone.utc)
-    now_local = datetime.now().astimezone()
+    now_local = now_utc.astimezone()
+    if scan_timestamp is not None and math.isfinite(float(scan_timestamp)) and float(scan_timestamp) > 0.0:
+        scan_utc = datetime.fromtimestamp(float(scan_timestamp), tz=timezone.utc)
+        scan_local = scan_utc.astimezone()
+    else:
+        scan_utc = now_utc
+        scan_local = now_local
     meta_path = out_path.with_suffix(out_path.suffix + ".meta.json")
     s_dict = dict(settings_dict or {})
     sidecar = {
@@ -1278,9 +1311,10 @@ def write_export_metadata_sidecar(
         "app_version": __version__,
         "simulated": bool(is_simulated),
         "source_label": "SIMULATED" if is_simulated else "HARDWARE",
-        "date_utc": now_utc.isoformat(),
-        "local_date": now_local.isoformat(),
+        "date_utc": scan_utc.isoformat(),
+        "local_date": scan_local.isoformat(),
         "exported_at_utc": now_utc.isoformat(),
+        "exported_at_local": now_local.isoformat(),
         "format": format_id,
         "csv_file": out_path.name,
         "device": device_info.model if device_info else "tinySA Ultra+ ZS406",
@@ -1385,6 +1419,7 @@ def export_trace_to_wwb_csv(
     write_metadata_sidecar: bool = True,
     preset_name: str = "",
     unit_verification: dict[str, Any] | None = None,
+    scan_timestamp: float | None = None,
 ) -> WwbExportResult:
     """Write a single aggregated RF trace to a Coordination `.csv` file (WWB / SoundBase / IAS).
 
@@ -1432,6 +1467,7 @@ def export_trace_to_wwb_csv(
             preset_name=preset_name,
             unit_verification=unit_verification,
             hardware_warnings=hw_warnings,
+            scan_timestamp=scan_timestamp,
         )
 
     return WwbExportResult(
@@ -1495,6 +1531,7 @@ def export_sweeps_to_wwb_csv(
         write_metadata_sidecar=write_metadata_sidecar,
         preset_name=preset.name if preset is not None else "",
         unit_verification=unit_verification,
+        scan_timestamp=scan_timestamp_epoch(sweeps),
     )
 
 
@@ -1561,7 +1598,7 @@ def export_sweeps_to_wsm_csv(
 
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    lines = format_wsm_csv_lines(freqs, amps)
+    lines = format_wsm_csv_lines(freqs, amps, captured_at=scan_datetime_local(sweeps))
     out_path.write_bytes(("\r\n".join(lines) + "\r\n").encode("ascii"))
 
     diffs = np.diff(freqs) if freqs.size >= 2 else np.array([0.0])
@@ -1588,6 +1625,7 @@ def export_sweeps_to_wsm_csv(
             preset_name=preset.name if preset is not None else "",
             unit_verification=unit_verification,
             hardware_warnings=hw_warnings,
+            scan_timestamp=scan_timestamp_epoch(sweeps),
         )
 
     return WsmExportResult(
@@ -1727,6 +1765,7 @@ def export_sweeps_to_generic_csv(
             location=location,
             sanity_report=None,
             is_simulated=is_sim,
+            scan_timestamp=scan_timestamp_epoch(sweeps),
         )
 
     return GenericCsvExportResult(

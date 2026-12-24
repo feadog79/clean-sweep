@@ -807,3 +807,73 @@ def test_wwb_resampling_nearest_grid_point_no_downward_bias() -> None:
         assert w_resampled is False
         assert np.array_equal(wf_out, wide_f)
         assert np.array_equal(wa_out, wide_a)
+
+
+def test_cable_offset_does_not_cause_false_or_hidden_overload() -> None:
+    freqs = np.linspace(470e6, 510e6, 401, dtype=np.float64)
+
+    def _sw(amps: np.ndarray, *, offset_db: float, raw_peak_dbm: float | None, ts: float = 1.0) -> Sweep:
+        return Sweep(
+            timestamp=ts,
+            frequencies_hz=freqs,
+            amplitudes_dbm=amps,
+            device_id="tinySA4-1",
+            firmware_version="v1.4-217",
+            hardware_info="ZS406",
+            settings=SweepSettings(
+                470_000_000,
+                510_000_000,
+                401,
+                rbw_khz=100.0,
+                lna=False,
+                attenuation_db=0,
+                cable_offset_db=offset_db,
+            ),
+            raw_mode="scanraw",
+            raw_peak_dbm=raw_peak_dbm,
+        )
+
+    # 1. Positive +20 dB offset with -15 dBm raw (including 5 identical flat points -> +5 dBm displayed): NO warning
+    pos_amps = np.full(401, -95.0, dtype=np.float64) + 20.0
+    pos_amps[100:105] = -15.0 + 20.0  # +5.0 dBm displayed, -15.0 dBm raw
+    for raw_pk in (-15.0, None):
+        rep = run_pre_export_sanity_checks([_sw(pos_amps, offset_db=20.0, raw_peak_dbm=raw_pk)])
+        assert not any(w.code == "top_of_scale_clipping" for w in rep.warnings), f"raw_pk={raw_pk}: {rep.warnings}"
+        chk = next(c for c in rep.check_lines if c.code == "top_of_scale_clipping")
+        assert chk.status == "pass"
+
+    # 2. Negative -10 dB offset with -2 dBm raw overload (-12 dBm displayed): MUST warn
+    neg_amps = np.full(401, -95.0, dtype=np.float64) - 10.0
+    neg_amps[150] = -2.0 - 10.0  # -12.0 dBm displayed, -2.0 dBm raw
+    for raw_pk in (-2.0, None):
+        rep = run_pre_export_sanity_checks([_sw(neg_amps, offset_db=-10.0, raw_peak_dbm=raw_pk)])
+        assert any(w.code == "top_of_scale_clipping" for w in rep.warnings), f"raw_pk={raw_pk}: {rep.check_lines}"
+
+    # 3. Negative -10 dB offset with flat-top clipping at -6 dBm raw (-16 dBm displayed): MUST warn with flat-top note
+    neg_flat = np.full(401, -95.0, dtype=np.float64) - 10.0
+    neg_flat[200:204] = -6.0 - 10.0  # -16.0 dBm displayed, -6.0 dBm raw
+    rep_flat = run_pre_export_sanity_checks([_sw(neg_flat, offset_db=-10.0, raw_peak_dbm=None)])
+    clip_warns = [w for w in rep_flat.warnings if w.code == "top_of_scale_clipping"]
+    assert len(clip_warns) == 1
+    assert "flat-top" in clip_warns[0].detail.lower()
+
+    # 4. Zero offset: -15 dBm passes, -2 dBm warns
+    zero_ok = np.full(401, -95.0, dtype=np.float64)
+    zero_ok[50] = -15.0
+    assert not any(
+        w.code == "top_of_scale_clipping"
+        for w in run_pre_export_sanity_checks([_sw(zero_ok, offset_db=0.0, raw_peak_dbm=None)]).warnings
+    )
+    zero_bad = np.full(401, -95.0, dtype=np.float64)
+    zero_bad[50] = -2.0
+    assert any(
+        w.code == "top_of_scale_clipping"
+        for w in run_pre_export_sanity_checks([_sw(zero_bad, offset_db=0.0, raw_peak_dbm=None)]).warnings
+    )
+
+    # 5. Mixed offsets across sweeps (+20 dB safe + -10 dB overloaded, raw_peak_dbm=None)
+    rep_mix = run_pre_export_sanity_checks([
+        _sw(pos_amps, offset_db=20.0, raw_peak_dbm=None, ts=1.0),
+        _sw(neg_amps, offset_db=-10.0, raw_peak_dbm=None, ts=2.0),
+    ])
+    assert any(w.code == "top_of_scale_clipping" for w in rep_mix.warnings)

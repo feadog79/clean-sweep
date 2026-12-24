@@ -900,17 +900,33 @@ def run_pre_export_sanity_checks(
     offset_db = float(latest.settings.cable_offset_db)
 
     # 3. WARNING (Priority 0 - Most Prominent): Top-of-scale / RF Clipping
-    raw_peaks = [
-        sw.raw_peak_dbm if sw.raw_peak_dbm is not None else float(np.max(sw.amplitudes_dbm))
-        for sw in sweeps
-    ]
-    worst_raw_peak = max(raw_peaks)
-    trace_peak = float(np.max(amps_dbm))
+    # Evaluate strictly on pre-offset levels at the analyzer input.
+    raw_aligned: list[np.ndarray] = []
+    raw_peaks: list[float] = []
+    for sw in sweeps:
+        sw_freqs = np.asarray(sw.frequencies_hz, dtype=np.float64)
+        sw_raw = np.asarray(sw.amplitudes_dbm, dtype=np.float64) - float(sw.settings.cable_offset_db)
+        raw_peaks.append(float(sw.raw_peak_dbm) if sw.raw_peak_dbm is not None else float(np.max(sw_raw)))
+        if sw_freqs.shape == freqs_hz.shape and np.allclose(sw_freqs, freqs_hz, rtol=0.0, atol=1.0):
+            raw_aligned.append(sw_raw)
+        else:
+            raw_aligned.append(np.interp(freqs_hz, sw_freqs, sw_raw))
 
-    # Flat-top saturation check: >= 3 consecutive identical values at high level (>= -10 dBm)
+    if aggregation == AggregationMode.LATEST or len(raw_aligned) == 1:
+        raw_amps_dbm = raw_aligned[-1]
+    elif aggregation == AggregationMode.AVERAGE:
+        raw_amps_dbm = np.mean(np.vstack(raw_aligned), axis=0)
+    else:
+        raw_amps_dbm = np.max(np.vstack(raw_aligned), axis=0)
+
+    worst_raw_peak = max(raw_peaks)
+    raw_trace_peak = float(np.max(raw_amps_dbm))
+    effective_peak = max(worst_raw_peak, raw_trace_peak)
+
+    # Flat-top saturation check: >= 3 consecutive identical values at high level (>= -10 dBm raw)
     flat_top = False
-    if amps_dbm.size >= 3:
-        rounded = np.round(amps_dbm, 2)
+    if raw_amps_dbm.size >= 3:
+        rounded = np.round(raw_amps_dbm, 2)
         run_len = 1
         for i in range(1, rounded.size):
             if rounded[i] == rounded[i - 1] and float(rounded[i]) >= -10.0:
@@ -921,8 +937,8 @@ def run_pre_export_sanity_checks(
             else:
                 run_len = 1
 
-    if worst_raw_peak >= INPUT_DANGER_DBM or trace_peak >= INPUT_DANGER_DBM or flat_top:
-        peak_idx = int(np.argmax(amps_dbm))
+    if worst_raw_peak >= INPUT_DANGER_DBM or raw_trace_peak >= INPUT_DANGER_DBM or flat_top:
+        peak_idx = int(np.argmax(raw_amps_dbm))
         peak_mhz = float(freqs_hz[peak_idx]) / 1e6
         flat_note = " A flat-top plateau was also detected." if flat_top else ""
         issues.append(
@@ -932,7 +948,7 @@ def run_pre_export_sanity_checks(
                 priority=0,
                 title="Possible RF overload (clipping)",
                 detail=(
-                    f"Signal peaked at {worst_raw_peak:+.1f} dBm near {peak_mhz:.3f} MHz.{flat_note} "
+                    f"Signal peaked at {effective_peak:+.1f} dBm near {peak_mhz:.3f} MHz.{flat_note} "
                     "Levels may be distorted. Add attenuation and re-scan."
                 ),
             )
@@ -942,7 +958,7 @@ def run_pre_export_sanity_checks(
                 "top_of_scale_clipping",
                 "RF clipping",
                 "warning",
-                f"Peak {worst_raw_peak:+.1f} dBm near {peak_mhz:.3f} MHz.{flat_note}",
+                f"Peak {effective_peak:+.1f} dBm near {peak_mhz:.3f} MHz.{flat_note}",
             )
         )
     else:
@@ -951,7 +967,7 @@ def run_pre_export_sanity_checks(
                 "top_of_scale_clipping",
                 "RF clipping",
                 "pass",
-                f"Peak {worst_raw_peak:+.1f} dBm (safe headroom).",
+                f"Peak {effective_peak:+.1f} dBm (safe headroom).",
             )
         )
 

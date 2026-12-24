@@ -353,6 +353,7 @@ class MainWindow(QMainWindow):
         self._last_overlay_result: LocalRfLookupResult | None = None
         self._logged_tv_source_this_session: bool = False
         self._recorder: SessionRecorder | None = None
+        self._session_recording_path: Path | None = None
         self._replay_path: Path | None = None
         self._preset_store = preset_store or PresetStore()
         self._export_prefs_store = ExportPrefsStore(
@@ -1276,6 +1277,7 @@ class MainWindow(QMainWindow):
     def _reset_session_state(self) -> None:
         self._captured_sweeps.clear()
         self._total_sweep_count = 0
+        self._session_recording_path = None
         self._last_measured_sweep_s = None
         self._recent_sweep_times.clear()
         self._spectrum_widget.reset_traces()
@@ -2472,6 +2474,7 @@ class MainWindow(QMainWindow):
             self._total_sweep_count = 1
         else:
             self._total_sweep_count = 0
+            self._session_recording_path = None
         self._status_sweep.setText(f"Sweeps: {self._total_sweep_count}")
         self._update_sanity_panel_and_overlap_banner()
         self._update_controls_state()
@@ -2858,6 +2861,7 @@ class MainWindow(QMainWindow):
         self._unsupported_probe = None
         self._recent_sweep_times.clear()
         self._last_measured_sweep_s = None
+        self._session_recording_path = None
         self._settings_applied_to_driver = False
         self._set_settings_dirty(False)
         self._refresh_device_info_label()
@@ -3454,6 +3458,7 @@ class MainWindow(QMainWindow):
             )
             recorder.open()
             self._recorder = recorder
+            self._session_recording_path = Path(path)
             self._record_started_mono = time.monotonic()
             self._record_target_seconds = None if duration_s is None else int(duration_s)
 
@@ -3512,6 +3517,27 @@ class MainWindow(QMainWindow):
         self._update_controls_state()
         return True
 
+    def _active_recording_path(self) -> Path | None:
+        if self._recorder is not None:
+            return self._recorder.path
+        if self._session_recording_path is not None:
+            return self._session_recording_path
+        if self._current_driver_mode() == "replay" and self._replay_path is not None:
+            return self._replay_path
+        return None
+
+    def _memory_truncation_notice(self, sweeps_used: int) -> str | None:
+        if self._total_sweep_count <= sweeps_used:
+            return None
+        msg = (
+            f"Uses the last {sweeps_used:,} of {self._total_sweep_count:,} sweeps "
+            "(on-screen Max Hold includes earlier sweeps)."
+        )
+        rec_path = self._active_recording_path()
+        if rec_path is not None:
+            msg += f" The recording ({rec_path.name}) has every sweep."
+        return msg
+
     def _snapshot_for_export(
         self,
         mode: AggregationMode,
@@ -3548,6 +3574,7 @@ class MainWindow(QMainWindow):
             AggregationMode,
         )
         sweeps_snapshot, report = self._snapshot_for_export(mode)
+        rec_path = self._active_recording_path()
         return export_sweeps_to_wwb_csv(
             output_path,
             sweeps_snapshot,
@@ -3562,6 +3589,8 @@ class MainWindow(QMainWindow):
             sanity_report=report,
             preset=self._active_preset,
             allow_simulated=allow_simulated,
+            total_sweeps_captured=self._total_sweep_count,
+            recording_file=rec_path.name if rec_path is not None else None,
         )
 
     def export_generic_to_path(
@@ -3602,6 +3631,9 @@ class MainWindow(QMainWindow):
             self._active_preset.check_profile,
         )
         is_sim = is_simulated_scan(tuple(self._captured_sweeps), self._device_info)
+        rec_path = self._active_recording_path()
+        rec_file = rec_path.name if rec_path is not None else None
+        trunc_notice = self._memory_truncation_notice(len(self._captured_sweeps))
         choice = prompt_export_options(
             self,
             initial_format=default_fmt,
@@ -3614,6 +3646,7 @@ class MainWindow(QMainWindow):
             initial_threshold_db=prefs.signal_threshold_db,
             initial_include_waterfall=prefs.include_waterfall_in_pdf,
             is_simulated=is_sim,
+            truncation_notice=trunc_notice,
         )
         if choice is None:
             return
@@ -3704,6 +3737,8 @@ class MainWindow(QMainWindow):
                         sanity_report=report,
                         preset=self._active_preset,
                         unit_verification=self._current_verification_dict(),
+                        total_sweeps_captured=self._total_sweep_count,
+                        recording_file=rec_file,
                     )
                     show_wwb_export_complete_dialog(self, result)
                 else:
@@ -3720,6 +3755,8 @@ class MainWindow(QMainWindow):
                         sanity_report=report,
                         preset=self._active_preset,
                         unit_verification=self._current_verification_dict(),
+                        total_sweeps_captured=self._total_sweep_count,
+                        recording_file=rec_file,
                     )
                     sweep_word = "sweep" if wsm_res.sweep_count == 1 else "sweeps"
                     wsm_lines = [
@@ -3786,6 +3823,8 @@ class MainWindow(QMainWindow):
                     internal_spurs=self._active_internal_spurs,
                     tv_stations=self._last_overlay_result.stations if self._last_overlay_result is not None else (),
                     is_simulated=is_sim,
+                    total_sweeps_captured=self._total_sweep_count,
+                    recording_path=rec_path,
                 )
                 if is_sim:
                     latest_s = sweeps_snapshot[-1]
@@ -3806,6 +3845,9 @@ class MainWindow(QMainWindow):
                         sanity_report=report,
                         preset_name=self._active_preset.name,
                         is_simulated=True,
+                        scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
+                        total_sweeps_captured=self._total_sweep_count,
+                        recording_file=rec_file,
                     )
                 page_word = "page" if pdf_res.page_count == 1 else "pages"
                 show_export_complete_dialog(
@@ -3870,6 +3912,9 @@ class MainWindow(QMainWindow):
                         sanity_report=None,
                         preset_name=self._active_preset.name,
                         is_simulated=True,
+                        scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
+                        total_sweeps_captured=self._total_sweep_count,
+                        recording_file=rec_file,
                     )
                 show_export_complete_dialog(
                     self,
@@ -3922,6 +3967,8 @@ class MainWindow(QMainWindow):
                     device_info=self._device_info,
                     antenna=antenna,
                     location=location,
+                    total_sweeps_captured=self._total_sweep_count,
+                    recording_file=rec_file,
                 )
                 show_generic_export_complete_dialog(self, gen_res)
             except Exception as exc:
@@ -4037,6 +4084,8 @@ class MainWindow(QMainWindow):
                         preset_name=self._active_preset.name,
                         is_simulated=True,
                         scan_timestamp=scan_timestamp_epoch(sweeps_snapshot),
+                        total_sweeps_captured=self._total_sweep_count,
+                        recording_file=rec_file,
                     )
                 show_export_complete_dialog(
                     self,

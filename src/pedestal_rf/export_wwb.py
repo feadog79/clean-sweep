@@ -1311,6 +1311,8 @@ def write_export_metadata_sidecar(
     hardware_warnings: tuple[str, ...] = (),
     is_simulated: bool = False,
     scan_timestamp: float | None = None,
+    total_sweeps_captured: int | None = None,
+    recording_file: str | None = None,
 ) -> Path:
     """Write `<file>.meta.json` scan metadata sidecar with scan date and export date."""
     now_utc = datetime.now(timezone.utc)
@@ -1363,6 +1365,22 @@ def write_export_metadata_sidecar(
         "unit_verification": unit_verification,
         "hardware_warnings": list(hardware_warnings),
     }
+    if total_sweeps_captured is not None and int(total_sweeps_captured) > int(sweep_count):
+        total_cap = int(total_sweeps_captured)
+        dropped = total_cap - int(sweep_count)
+        rec_note = (
+            f" Recording ({recording_file}) has every sweep."
+            if recording_file
+            else ""
+        )
+        sidecar["total_sweeps_captured"] = total_cap
+        sidecar["sweeps_dropped"] = dropped
+        sidecar["truncated_to_memory_limit"] = True
+        sidecar["sweep_truncation_note"] = (
+            f"Uses the last {int(sweep_count):,} of {total_cap:,} sweeps.{rec_note}"
+        )
+        if recording_file:
+            sidecar["recording_file"] = recording_file
     meta_path.write_text(dumps_json(sidecar, indent=2) + "\n", encoding="utf-8")
     return meta_path
 
@@ -1438,6 +1456,8 @@ def export_trace_to_wwb_csv(
     preset_name: str = "",
     unit_verification: dict[str, Any] | None = None,
     scan_timestamp: float | None = None,
+    total_sweeps_captured: int | None = None,
+    recording_file: str | None = None,
 ) -> WwbExportResult:
     """Write a single aggregated RF trace to a Coordination `.csv` file (WWB / SoundBase / IAS).
 
@@ -1486,6 +1506,8 @@ def export_trace_to_wwb_csv(
             unit_verification=unit_verification,
             hardware_warnings=hw_warnings,
             scan_timestamp=scan_timestamp,
+            total_sweeps_captured=total_sweeps_captured,
+            recording_file=recording_file,
         )
 
     return WwbExportResult(
@@ -1518,6 +1540,8 @@ def export_sweeps_to_wwb_csv(
     preset: ScanPreset | None = None,
     unit_verification: dict[str, Any] | None = None,
     allow_simulated: bool = False,
+    total_sweeps_captured: int | None = None,
+    recording_file: str | None = None,
 ) -> WwbExportResult:
     """Validate, aggregate, and export captured sweeps to a Coordination CSV file."""
     if not allow_simulated and is_simulated_scan(sweeps, device_info):
@@ -1550,6 +1574,8 @@ def export_sweeps_to_wwb_csv(
         preset_name=preset.name if preset is not None else "",
         unit_verification=unit_verification,
         scan_timestamp=scan_timestamp_epoch(sweeps),
+        total_sweeps_captured=total_sweeps_captured,
+        recording_file=recording_file,
     )
 
 
@@ -1596,6 +1622,8 @@ def export_sweeps_to_wsm_csv(
     preset: ScanPreset | None = None,
     unit_verification: dict[str, Any] | None = None,
     allow_simulated: bool = False,
+    total_sweeps_captured: int | None = None,
+    recording_file: str | None = None,
 ) -> WsmExportResult:
     """Validate, aggregate, and export sweeps to a Sennheiser WSM (RF Explorer-compatible) CSV."""
     if not allow_simulated and is_simulated_scan(sweeps, device_info):
@@ -1644,6 +1672,8 @@ def export_sweeps_to_wsm_csv(
             unit_verification=unit_verification,
             hardware_warnings=hw_warnings,
             scan_timestamp=scan_timestamp_epoch(sweeps),
+            total_sweeps_captured=total_sweeps_captured,
+            recording_file=recording_file,
         )
 
     return WsmExportResult(
@@ -1727,6 +1757,8 @@ def export_sweeps_to_generic_csv(
     antenna: str = "",
     location: str = "",
     write_metadata_sidecar: bool = False,
+    total_sweeps_captured: int | None = None,
+    recording_file: str | None = None,
 ) -> GenericCsvExportResult:
     """Export an aggregated trace as a standard CSV with headers for general analysis."""
     if not sweeps:
@@ -1784,6 +1816,8 @@ def export_sweeps_to_generic_csv(
             sanity_report=None,
             is_simulated=is_sim,
             scan_timestamp=scan_timestamp_epoch(sweeps),
+            total_sweeps_captured=total_sweeps_captured,
+            recording_file=recording_file,
         )
 
     return GenericCsvExportResult(

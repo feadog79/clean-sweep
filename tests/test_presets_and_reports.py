@@ -681,3 +681,135 @@ def test_preset_store_skips_damaged_entries_backs_up_and_writes_atomically(qapp,
     assert list(corrupt_dir.glob("*.tmp*")) == []
     assert corrupt_store.backup_path.read_bytes() == corrupt_bytes
     assert "Fresh Custom" in {p.name for p in PresetStore(corrupt_path).all_presets()}
+
+
+def test_export_truncation_notice_pdf_and_metadata_when_sweeps_dropped(qapp, tmp_path: Path) -> None:
+    import json
+    import shutil
+    import subprocess
+
+    from pedestal_rf.export_wwb import (
+        export_sweeps_to_generic_csv,
+        export_sweeps_to_wsm_csv,
+        export_sweeps_to_wwb_csv,
+    )
+
+    freqs_hz = np.linspace(470e6, 512e6, 421, dtype=np.float64)
+    settings = SweepSettings(470_000_000, 512_000_000, 421, rbw_khz=100.0, lna=False, attenuation_db=0)
+    dev = DeviceInfo("tinySA4-1", "tinySA Ultra+ ZS406", "v1.4-217", "ZS406", "/dev/cu.test", "tinysa")
+    sweeps = [
+        Sweep(
+            timestamp=1797603000.0 + i * 2.0,
+            frequencies_hz=freqs_hz,
+            amplitudes_dbm=np.full(421, -94.0),
+            device_id=dev.device_id,
+            firmware_version=dev.firmware_version,
+            settings=settings,
+            raw_mode="scanraw",
+        )
+        for i in range(20)
+    ]
+
+    # 1. MainWindow helper formats truncation notice with and without recording path
+    rec_path = tmp_path / "show.jsonl.gz"
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        win._total_sweep_count = 3450
+        notice_unrec = win._memory_truncation_notice(2000)
+        assert notice_unrec is not None
+        assert "Uses the last 2,000 of 3,450 sweeps" in notice_unrec
+        assert "—" not in notice_unrec
+
+        win._session_recording_path = rec_path
+        notice_rec = win._memory_truncation_notice(2000)
+        assert notice_rec is not None
+        assert "Uses the last 2,000 of 3,450 sweeps" in notice_rec
+        assert "show.jsonl.gz" in notice_rec
+        assert "every sweep" in notice_rec
+        assert "—" not in notice_rec
+
+        win._total_sweep_count = 2000
+        assert win._memory_truncation_notice(2000) is None
+    finally:
+        win.close()
+
+    # 2. ExportScanDialog displays truncation notice when provided, hides when None
+    dlg_trunc = ExportScanDialog(None, truncation_notice=notice_rec)
+    dlg_trunc.show()
+    qapp.processEvents()
+    try:
+        assert not dlg_trunc._truncation_notice_label.isHidden()
+        assert "Uses the last 2,000 of 3,450 sweeps" in dlg_trunc._truncation_notice_label.text()
+        assert "show.jsonl.gz" in dlg_trunc._truncation_notice_label.text()
+        assert "every sweep" in dlg_trunc._truncation_notice_label.text()
+        assert "kept in memory" in dlg_trunc._session_trace_note.text()
+    finally:
+        dlg_trunc.close()
+
+    dlg_full = ExportScanDialog(None, truncation_notice=None)
+    dlg_full.show()
+    qapp.processEvents()
+    try:
+        assert dlg_full._truncation_notice_label.isHidden()
+        assert "all captured sweeps" in dlg_full._session_trace_note.text().lower()
+    finally:
+        dlg_full.close()
+
+    # 3. Survey Report PDF includes truncation note and stays 1 page
+    pdf_path = tmp_path / "truncated_report.pdf"
+    pdf_res = export_survey_report_pdf(
+        pdf_path,
+        sweeps,
+        device_info=dev,
+        session_label="Long Show",
+        total_sweeps_captured=3450,
+        recording_path=rec_path,
+    )
+    assert pdf_res.page_count == 1
+    if shutil.which("pdftotext"):
+        proc = subprocess.run(["pdftotext", str(pdf_path), "-"], capture_output=True, text=True)
+        assert proc.returncode == 0
+        assert "of 3,450" in proc.stdout
+        assert "show.jsonl.gz" in proc.stdout
+        assert "every sweep" in proc.stdout
+        assert "—" not in proc.stdout
+    else:
+        pytest.fail("pdftotext not available to inspect Survey Report PDF text")
+
+    # 4. Metadata sidecars record truncation fields across WWB, WSM, and Analysis CSV
+    wwb_res = export_sweeps_to_wwb_csv(
+        tmp_path / "trunc_wwb.csv",
+        sweeps,
+        device_info=dev,
+        total_sweeps_captured=3450,
+        recording_file="show.jsonl.gz",
+    )
+    wsm_res = export_sweeps_to_wsm_csv(
+        tmp_path / "trunc_wsm.csv",
+        sweeps,
+        device_info=dev,
+        total_sweeps_captured=3450,
+        recording_file="show.jsonl.gz",
+    )
+    gen_res = export_sweeps_to_generic_csv(
+        tmp_path / "trunc_gen.csv",
+        sweeps,
+        device_info=dev,
+        write_metadata_sidecar=True,
+        total_sweeps_captured=3450,
+        recording_file="show.jsonl.gz",
+    )
+    for mp in (
+        wwb_res.metadata_path,
+        wsm_res.metadata_path,
+        Path(str(gen_res.output_path) + ".meta.json"),
+    ):
+        assert mp is not None and mp.exists()
+        meta = json.loads(mp.read_text(encoding="utf-8"))
+        assert meta["sweep_count"] == 20
+        assert meta["total_sweeps_captured"] == 3450
+        assert meta["sweeps_dropped"] == 3430
+        assert meta["truncated_to_memory_limit"] is True
+        assert meta["recording_file"] == "show.jsonl.gz"
+        assert "20 of 3,450" in meta["sweep_truncation_note"]
+        assert "—" not in meta["sweep_truncation_note"]

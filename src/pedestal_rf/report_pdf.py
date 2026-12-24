@@ -325,6 +325,8 @@ def export_survey_report_pdf(
     internal_spurs: Sequence[InternalSpur] = (),
     tv_stations: Sequence[TvStation] = (),
     is_simulated: bool | None = None,
+    total_sweeps_captured: int | None = None,
+    recording_path: str | Path | None = None,
 ) -> SurveyReportExportResult:
     """Write a compact 1-page (or 2-page with waterfall) Survey Report PDF."""
     if not sweeps:
@@ -468,6 +470,15 @@ def export_survey_report_pdf(
         painter.drawLine(QPointF(0, y), QPointF(page_w, y))
         y += 10.0
 
+        truncated_sweeps = (
+            total_sweeps_captured is not None and int(total_sweeps_captured) > len(sweeps)
+        )
+        sweeps_display = (
+            f"Last {len(sweeps):,} of {int(total_sweeps_captured):,}"
+            if truncated_sweeps
+            else f"{len(sweeps)}"
+        )
+
         # 2-column Metadata Header Block
         meta_rows_left = [
             ("Scan Date", date_text),
@@ -480,7 +491,7 @@ def export_survey_report_pdf(
             ("Range", f"{start_mhz:.3f} to {stop_mhz:.3f} MHz"),
             ("Step / RBW", f"{step_khz:.1f} kHz / {rbw_text}"),
             ("Attenuation", atten_text),
-            ("Sweeps", f"{len(sweeps)}"),
+            ("Sweeps", sweeps_display),
             ("Duration", _format_duration_text(duration_s)),
         ]
         box_h = 122.0
@@ -513,7 +524,32 @@ def export_survey_report_pdf(
             painter.setPen(QColor("#0f172a"))
             elided_v = fm_meta.elidedText(v, Qt.TextElideMode.ElideRight, col_w - label_w - 6.0)
             painter.drawText(QRectF(rx + label_w, ry, col_w - label_w - 6.0, row_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided_v)
-        y += box_h + 16.0
+        y += box_h + 10.0
+
+        if truncated_sweeps:
+            rec_note = (
+                f" Recording ({Path(recording_path).name}) has every sweep."
+                if recording_path is not None
+                else ""
+            )
+            trunc_msg = (
+                f"Note: Uses the last {len(sweeps):,} of {int(total_sweeps_captured):,} sweeps.{rec_note}"
+            )
+            note_h = 22.0
+            note_rect = QRectF(0, y, page_w, note_h)
+            painter.setBrush(QColor("#fef3c7"))
+            painter.setPen(QPen(QColor("#b45309"), 0.8))
+            painter.drawRoundedRect(note_rect, 4, 4)
+            painter.setFont(_pdf_font(8, QFont.Weight.Bold))
+            painter.setPen(QColor("#92400e"))
+            painter.drawText(
+                QRectF(10, y, page_w - 20, note_h),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                trunc_msg,
+            )
+            y += note_h + 8.0
+        else:
+            y += 6.0
 
         # Spectrum plot section
         painter.setFont(_pdf_font(11, QFont.Weight.Bold))
@@ -521,7 +557,8 @@ def export_survey_report_pdf(
         painter.drawText(QRectF(0, y, page_w, 22), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Spectrum Trace (Max Hold and Average)")
         y += 25.0
 
-        target_plot_h = min(380.0, page_w * (spec_pix.height() / max(1.0, float(spec_pix.width()))))
+        max_plot_h = 356.0 if truncated_sweeps else 380.0
+        target_plot_h = min(max_plot_h, page_w * (spec_pix.height() / max(1.0, float(spec_pix.width()))))
         plot_rect = QRectF(0, y, page_w, target_plot_h)
         painter.drawPixmap(plot_rect, spec_pix, QRectF(spec_pix.rect()))
         painter.setBrush(Qt.BrushStyle.NoBrush)

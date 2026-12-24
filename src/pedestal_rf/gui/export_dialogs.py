@@ -381,6 +381,7 @@ class ExportScanDialog(QDialog):
         initial_threshold_db: float = 10.0,
         initial_include_waterfall: bool = False,
         is_simulated: bool = False,
+        truncation_notice: str | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Export Scan")
@@ -391,6 +392,7 @@ class ExportScanDialog(QDialog):
         trace = coerce_enum(initial_trace, AggregationMode)
         self._check_profile = coerce_enum(check_profile, CheckProfile)
         self._is_simulated = bool(is_simulated)
+        self._truncation_notice = truncation_notice or ""
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
@@ -441,6 +443,12 @@ class ExportScanDialog(QDialog):
         self._simulated_notice_label.setVisible(False)
         fmt_layout.addWidget(self._simulated_notice_label)
 
+        self._truncation_notice_label = QLabel(self._truncation_notice)
+        self._truncation_notice_label.setWordWrap(True)
+        self._truncation_notice_label.setStyleSheet("color: #fcd34d; font-size: 11px;")
+        self._truncation_notice_label.setVisible(bool(self._truncation_notice))
+        fmt_layout.addWidget(self._truncation_notice_label)
+
         layout.addWidget(fmt_group)
 
         opts_group = QGroupBox("Trace and Options")
@@ -471,7 +479,12 @@ class ExportScanDialog(QDialog):
         trace_form.addRow(self._threshold_label, self._threshold_spin)
         opts_layout.addLayout(trace_form)
 
-        self._session_trace_note = QLabel("Saves all captured sweeps in memory.")
+        session_note_text = (
+            "Saves the sweeps kept in memory."
+            if self._truncation_notice
+            else "Saves all captured sweeps in memory."
+        )
+        self._session_trace_note = QLabel(session_note_text)
         self._session_trace_note.setStyleSheet("color: #9ca3af; font-size: 11px;")
         self._session_trace_note.setVisible(False)
         opts_layout.addWidget(self._session_trace_note)
@@ -620,6 +633,7 @@ def prompt_export_options(
     initial_threshold_db: float = 10.0,
     initial_include_waterfall: bool = False,
     is_simulated: bool = False,
+    truncation_notice: str | None = None,
 ) -> ExportDialogChoice | None:
     """Open ExportScanDialog and return the chosen options, or None if cancelled."""
     dlg = ExportScanDialog(
@@ -634,6 +648,7 @@ def prompt_export_options(
         initial_threshold_db=initial_threshold_db,
         initial_include_waterfall=initial_include_waterfall,
         is_simulated=is_simulated,
+        truncation_notice=truncation_notice,
     )
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return None

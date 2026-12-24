@@ -371,3 +371,31 @@ def test_new_exports_say_pedestal_rf_and_legacy_clean_sweep_files_replay(tmp_pat
     replay.disconnect()
     assert len(replayed) == 1
 
+
+
+def test_release_workflow_runs_tests_on_macos_and_windows_before_builds_and_publish() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    release_yml = (repo_root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    ci_yml = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    # ci.yml stays manual only
+    assert "workflow_dispatch:" in ci_yml
+    assert "\n  push:" not in ci_yml
+    assert "\n  pull_request:" not in ci_yml
+
+    # release.yml runs pytest on macOS and Windows with QT_QPA_PLATFORM: offscreen
+    assert "\n  test:" in release_yml
+    assert "macos-15" in release_yml
+    assert "windows-latest" in release_yml
+    assert "QT_QPA_PLATFORM: offscreen" in release_yml
+    assert "uv run pytest -v" in release_yml
+
+    # All build jobs and publish-release depend on test passing
+    for job_name in ("build-windows", "build-macos-arm64", "build-macos-intel", "publish-release"):
+        marker = f"\n  {job_name}:"
+        assert marker in release_yml
+        section = release_yml.split(marker, 1)[1].split("\n\n  ", 1)[0]
+        assert "needs:" in section, f"{job_name} missing needs:"
+        assert "test" in section.split("needs:", 1)[1].splitlines()[0], f"{job_name} does not depend on test"
+
+    assert "needs.test.result == 'success'" in release_yml

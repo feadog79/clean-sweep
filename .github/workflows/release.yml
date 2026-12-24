@@ -40,9 +40,37 @@ jobs:
           name: release-notes
           path: release_notes.md
 
+  test:
+    name: Tests (${{ matrix.os }})
+    needs: verify-version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen || uv sync
+
+      - name: Run pytest
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run pytest -v
+
   build-windows:
     name: Build Windows x64 (zip + installer)
-    needs: verify-version
+    needs: [verify-version, test]
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -95,7 +123,7 @@ jobs:
 
   build-macos-arm64:
     name: Build macOS Apple Silicon (arm64)
-    needs: verify-version
+    needs: [verify-version, test]
     # Hold macOS release runners until the repository is public.
     if: github.event.repository.private == false
     runs-on: macos-15
@@ -131,7 +159,7 @@ jobs:
 
   build-macos-intel:
     name: Build macOS Intel (x86_64)
-    needs: verify-version
+    needs: [verify-version, test]
     # Hold macOS release runners until the repository is public.
     if: github.event.repository.private == false
     runs-on: macos-15-intel
@@ -167,11 +195,12 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [verify-version, build-windows, build-macos-arm64, build-macos-intel]
+    needs: [verify-version, test, build-windows, build-macos-arm64, build-macos-intel]
     if: |
       always() &&
       startsWith(github.ref, 'refs/tags/v') &&
       needs.verify-version.result == 'success' &&
+      needs.test.result == 'success' &&
       needs.build-windows.result == 'success' &&
       (needs.build-macos-arm64.result == 'success' || needs.build-macos-arm64.result == 'skipped') &&
       (needs.build-macos-intel.result == 'success' || needs.build-macos-intel.result == 'skipped')

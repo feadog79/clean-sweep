@@ -87,13 +87,14 @@ def dumps_json(
 NORMAL_MODE_MIN_HZ = 100_000            # 100 kHz (0.1 MHz)
 NORMAL_MODE_MAX_HZ = 900_000_000        # 900 MHz (Normal / fundamental mode)
 ULTRA_MODE_MAX_HZ = 5_400_000_000       # 5.4 GHz (Ultra harmonic mode on ZS406)
-MAX_SAFE_INPUT_DBM = 10.0               # Absolute max safe RF input (+10 dBm)
+MAX_SAFE_INPUT_DBM = 6.0                # Ultra family max safe RF input at 0 dB atten (+6 dBm)
+TINYSA_BASIC_MAX_SAFE_INPUT_DBM = 10.0  # Original tinySA Basic max safe RF input (+10 dBm)
 INPUT_WARNING_DBM = -10.0               # Amber warning: approaching 0 dBm
 INPUT_DANGER_DBM = -3.0                 # Red danger: near/at/above 0 dBm
 
 
 class SafetyLevel(str, Enum):
-    """Input RF power safety status relative to the tinySA Ultra+ +10 dBm limit."""
+    """Input RF power safety status relative to the active analyzer limit (+6 dBm Ultra, +10 dBm Basic)."""
 
     OK = "ok"
     WARNING = "warning"
@@ -117,8 +118,9 @@ def evaluate_input_safety(
     danger_dbm: float = INPUT_DANGER_DBM,
     *,
     raw_peak_dbm: float | None = None,
+    max_safe_input_dbm: float | None = MAX_SAFE_INPUT_DBM,
 ) -> SafetyAssessment:
-    """Evaluate peak SMA input power against tinySA Ultra+ RF input safety thresholds.
+    """Evaluate peak SMA input power against analyzer RF input safety thresholds.
 
     If `raw_peak_dbm` is supplied (pre-cable-offset hardware reading), it is used
     for the safety check so a software cable/antenna offset never hides hardware overload.
@@ -136,6 +138,13 @@ def evaluate_input_safety(
     peak_freq_hz = float(frequencies_hz[peak_idx])
     peak_mhz = peak_freq_hz / 1e6
 
+    if max_safe_input_dbm is not None:
+        limit_danger = f"max safe input is +{max_safe_input_dbm:.0f} dBm"
+        limit_warn = f"max safe input +{max_safe_input_dbm:.0f} dBm"
+    else:
+        limit_danger = "check analyzer max safe input specification"
+        limit_warn = "check analyzer max safe input specification"
+
     if peak_dbm >= danger_dbm:
         return SafetyAssessment(
             level=SafetyLevel.DANGER,
@@ -143,7 +152,7 @@ def evaluate_input_safety(
             peak_freq_hz=peak_freq_hz,
             message=(
                 f"DANGER: Input {peak_dbm:+.1f} dBm at {peak_mhz:.3f} MHz! "
-                f"Approaching/exceeding 0 dBm (max safe input is +{MAX_SAFE_INPUT_DBM:.0f} dBm). "
+                f"Approaching/exceeding 0 dBm ({limit_danger}). "
                 "Disconnect or add external RF attenuation immediately!"
             ),
         )
@@ -154,7 +163,7 @@ def evaluate_input_safety(
             peak_freq_hz=peak_freq_hz,
             message=(
                 f"WARNING: High input level {peak_dbm:+.1f} dBm at {peak_mhz:.3f} MHz "
-                f"(approaching 0 dBm; max safe input +{MAX_SAFE_INPUT_DBM:.0f} dBm). "
+                f"(approaching 0 dBm; {limit_warn}). "
                 "Increase attenuation, turn LNA OFF, and verify antenna distribution output."
             ),
         )
@@ -283,7 +292,7 @@ class DeviceCapabilities:
     attenuation_min_db: int
     attenuation_max_db: int
     lna_attenuation_mutually_exclusive: bool = True
-    max_safe_input_dbm: float = MAX_SAFE_INPUT_DBM
+    max_safe_input_dbm: float | None = MAX_SAFE_INPUT_DBM
     warning_threshold_dbm: float = INPUT_WARNING_DBM
     danger_threshold_dbm: float = INPUT_DANGER_DBM
     model_id: str = "tinysa_ultra_plus_zs406"

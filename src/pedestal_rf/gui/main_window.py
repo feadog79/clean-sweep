@@ -1447,6 +1447,7 @@ class MainWindow(QMainWindow):
             else self._active_profile.to_capabilities(simulated=(self._current_driver_mode() == "simulated"))
         )
         profile = self._active_profile
+        self._spectrum_widget.set_max_safe_input_dbm(caps.max_safe_input_dbm, caps.model_name)
 
         # Update Mode dropdown labels dynamically
         prev_ultra = self._is_ultra_mode_selected()
@@ -2196,10 +2197,16 @@ class MainWindow(QMainWindow):
         return start_hz, stop_hz, points, rbw, lna, atten, ultra, offset_db, seg_size
 
     def _update_safety_banner(self, sweep: Sweep) -> None:
+        caps = (
+            self._driver.get_capabilities()
+            if (self._driver is not None and self._driver.is_connected and self._current_driver_mode() != "replay")
+            else self._active_profile.to_capabilities()
+        )
         assessment = evaluate_input_safety(
             sweep.frequencies_hz,
             sweep.amplitudes_dbm,
             raw_peak_dbm=sweep.raw_peak_dbm,
+            max_safe_input_dbm=caps.max_safe_input_dbm,
         )
         self._last_safety_level = assessment.level
 

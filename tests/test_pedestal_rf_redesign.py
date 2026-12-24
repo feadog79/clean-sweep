@@ -277,10 +277,19 @@ def test_gui_pedestal_rf_widgets_danger_record_caution_and_collapsible_inspector
         qapp.processEvents()
         assert win._controls_scroll.isVisible()
 
-        # Caution line at 0 dBm with exact label and tooltip
+        # Caution line at 0 dBm with model-dependent max safe input tooltip
         assert win._spectrum_widget._danger_line.value() == 0.0
         assert "Caution (0 dBm)" in win._spectrum_widget._danger_line.label.toPlainText()
-        assert "tinySA max safe input +10 dBm" in win._spectrum_widget._danger_line.toolTip()
+        assert "+6 dBm" in win._spectrum_widget._danger_line.toolTip()
+
+        # Tooltip updates for tinySA Basic (+10 dBm) and RF Explorer (no invented limit)
+        win._spectrum_widget.set_max_safe_input_dbm(10.0, "tinySA Basic")
+        assert "+10 dBm" in win._spectrum_widget._danger_line.toolTip()
+        assert "+10 dBm" in win._spectrum_widget._danger_line.label.toolTip()
+        win._spectrum_widget.set_max_safe_input_dbm(None, "RF Explorer WSUB1G")
+        assert "+6 dBm" not in win._spectrum_widget._danger_line.toolTip()
+        assert "+10 dBm" not in win._spectrum_widget._danger_line.toolTip()
+        win._spectrum_widget.set_max_safe_input_dbm(6.0, "tinySA Ultra+ ZS406")
 
         # Cursor readout shows MAX / AVG / LIVE trace badge following selection
         win._spectrum_widget.set_cursor_trace("avg")

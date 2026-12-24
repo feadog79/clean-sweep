@@ -222,7 +222,7 @@ class SpectrumWaterfallWidget(QWidget):
         # Hide redundant in-plot legend; plot toolbar directly above has Live | Max | Avg pills.
         self._legend.setVisible(False)
 
-        # Safety caution threshold line at 0 dBm (with tooltip for +10 dBm max safe input)
+        # Safety caution threshold line at 0 dBm (updated dynamically per active model)
         self._danger_line = pg.InfiniteLine(
             pos=0.0,
             angle=0,
@@ -234,8 +234,8 @@ class SpectrumWaterfallWidget(QWidget):
                 "anchors": [(1.0, 1.0), (1.0, 1.0)],
             },
         )
-        self._danger_line.setToolTip("tinySA max safe input +10 dBm")
-        self._danger_line.label.setToolTip("tinySA max safe input +10 dBm")
+        self._danger_line.setToolTip("tinySA Ultra max safe input +6 dBm (at 0 dB atten)")
+        self._danger_line.label.setToolTip("tinySA Ultra max safe input +6 dBm (at 0 dB atten)")
         self._warn_line = pg.InfiniteLine(
             pos=INPUT_WARNING_DBM,
             angle=0,
@@ -392,6 +392,20 @@ class SpectrumWaterfallWidget(QWidget):
             self._stream_hud.adjustSize()
             self._stream_hud.move(80, 12)
             self._stream_hud.raise_()
+
+    def set_max_safe_input_dbm(
+        self,
+        max_safe_input_dbm: float | None,
+        model_name: str = "",
+    ) -> None:
+        """Update the 0 dBm caution line tooltip for the active analyzer model."""
+        name = model_name.strip()
+        if max_safe_input_dbm is None:
+            tip = f"{name or 'Analyzer'} caution at 0 dBm (check analyzer max safe input spec)"
+        else:
+            tip = f"{name or 'tinySA'} max safe input +{max_safe_input_dbm:.0f} dBm (at 0 dB atten)"
+        self._danger_line.setToolTip(tip)
+        self._danger_line.label.setToolTip(tip)
 
     def set_stream_hud(self, streaming: bool, sweep_time_s: float | None = None) -> None:
         """Show/update the floating top-left streaming status HUD pill over the plot."""

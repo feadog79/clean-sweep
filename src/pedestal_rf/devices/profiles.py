@@ -7,7 +7,12 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from pedestal_rf.models import DeviceCapabilities, coerce_enum
+from pedestal_rf.models import (
+    MAX_SAFE_INPUT_DBM,
+    TINYSA_BASIC_MAX_SAFE_INPUT_DBM,
+    DeviceCapabilities,
+    coerce_enum,
+)
 
 if TYPE_CHECKING:
     from pedestal_rf.presets import ScanPreset
@@ -59,6 +64,7 @@ class TinySAProfile:
     cal_freq_hz: int = CAL_OUTPUT_FREQ_HZ
     cal_expected_dbm: float = CAL_OUTPUT_EXPECTED_DBM
     cal_level_tolerance_db: float = CAL_OUTPUT_TOLERANCE_DB
+    max_safe_input_dbm: float = MAX_SAFE_INPUT_DBM
 
     def to_capabilities(self, *, simulated: bool = False) -> DeviceCapabilities:
         """Convert this profile into a DeviceCapabilities object for GUI and driver consumers."""
@@ -77,6 +83,7 @@ class TinySAProfile:
             attenuation_min_db=self.attenuation_min_db,
             attenuation_max_db=self.attenuation_max_db,
             lna_attenuation_mutually_exclusive=self.supports_lna,
+            max_safe_input_dbm=self.max_safe_input_dbm,
             model_id=self.model.value,
             supports_ultra=self.supports_ultra,
             supports_high_input=self.supports_high_input,
@@ -150,6 +157,7 @@ TINYSA_BASIC_PROFILE = TinySAProfile(
     cal_freq_hz=CAL_OUTPUT_FREQ_HZ,
     cal_expected_dbm=CAL_OUTPUT_EXPECTED_DBM,
     cal_level_tolerance_db=CAL_OUTPUT_TOLERANCE_DB,
+    max_safe_input_dbm=TINYSA_BASIC_MAX_SAFE_INPUT_DBM,
 )
 
 TINYSA_ZS405_PROFILE = TinySAProfile(

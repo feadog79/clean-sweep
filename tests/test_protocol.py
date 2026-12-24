@@ -254,4 +254,47 @@ class TestInputSafetyEvaluation:
 
         danger = evaluate_input_safety(freqs, np.array([-90.0, -1.0, -85.0]))
         assert danger.level == SafetyLevel.DANGER
-        assert "+10 dBm" in danger.message
+        assert "+6 dBm" in danger.message
+
+    def test_input_safety_model_dependent_limits(self) -> None:
+        from pedestal_rf.devices.profiles import (
+            TINYSA_BASIC_PROFILE,
+            TINYSA_ZS405_PROFILE,
+            TINYSA_ZS406_PROFILE,
+            TINYSA_ZS407_PROFILE,
+        )
+        from pedestal_rf.devices.rfexplorer_protocol import RFE_WSUB1G_PROFILE
+
+        freqs = np.array([500e6, 550e6, 600e6])
+        warn_amps = np.array([-90.0, -8.5, -85.0])
+        danger_amps = np.array([-90.0, -1.0, -85.0])
+
+        # Default (unknown model) uses +6 dBm
+        assert "+6 dBm" in evaluate_input_safety(freqs, warn_amps).message
+        assert "+6 dBm" in evaluate_input_safety(freqs, danger_amps).message
+
+        # Ultra family profiles use +6 dBm
+        for profile in (TINYSA_ZS405_PROFILE, TINYSA_ZS406_PROFILE, TINYSA_ZS407_PROFILE):
+            caps = profile.to_capabilities()
+            assert caps.max_safe_input_dbm == 6.0
+            res_w = evaluate_input_safety(freqs, warn_amps, max_safe_input_dbm=caps.max_safe_input_dbm)
+            res_d = evaluate_input_safety(freqs, danger_amps, max_safe_input_dbm=caps.max_safe_input_dbm)
+            assert res_w.level == SafetyLevel.WARNING and "+6 dBm" in res_w.message
+            assert res_d.level == SafetyLevel.DANGER and "+6 dBm" in res_d.message
+
+        # Original tinySA Basic uses +10 dBm
+        basic_caps = TINYSA_BASIC_PROFILE.to_capabilities()
+        assert basic_caps.max_safe_input_dbm == 10.0
+        basic_w = evaluate_input_safety(freqs, warn_amps, max_safe_input_dbm=basic_caps.max_safe_input_dbm)
+        basic_d = evaluate_input_safety(freqs, danger_amps, max_safe_input_dbm=basic_caps.max_safe_input_dbm)
+        assert "+10 dBm" in basic_w.message
+        assert "+10 dBm" in basic_d.message
+
+        # RF Explorer does not invent a numeric figure
+        rfe_caps = RFE_WSUB1G_PROFILE.to_capabilities()
+        assert rfe_caps.max_safe_input_dbm is None
+        rfe_d = evaluate_input_safety(freqs, danger_amps, max_safe_input_dbm=rfe_caps.max_safe_input_dbm)
+        assert rfe_d.level == SafetyLevel.DANGER
+        assert "+6 dBm" not in rfe_d.message
+        assert "+10 dBm" not in rfe_d.message
+        assert "—" not in rfe_d.message

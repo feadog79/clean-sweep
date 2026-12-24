@@ -5,7 +5,7 @@ Follow these checks before running a wireless microphone coordination scan.
 ## 1. Use fixed attenuation
 - Do **not** leave attenuation on Auto during a recording or segmented scan. Auto attenuation can shift mid-sweep and create false level steps between segments.
 - Start at **0 dB fixed attenuation** with **LNA Off** when checking a new antenna feed or distribution output.
-- The tinySA maximum safe input is **+10 dBm**. If any measured peak approaches **0 dBm**, disconnect immediately and add an external inline attenuator (for example, 10 dB or 20 dB) and enter that value in the **Offset** field.
+- The tinySA Ultra family maximum safe input is **+6 dBm** at 0 dB attenuation (**+10 dBm** on the original tinySA Basic). If any measured peak approaches **0 dBm**, disconnect immediately and add an external inline attenuator (for example, 10 dB or 20 dB) and enter that value in the **Offset** field.
 - Always check amplified antenna distribution outputs before turning on the built-in LNA.
 
 ## 2. Capture enough Max Hold time

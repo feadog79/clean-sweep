@@ -35,7 +35,7 @@ Pedestal RF is a desktop RF spectrum capture and verification app for **macOS** 
 | tinySA Basic | Planned | Detected and blocked with a prompt to save a diagnostic zip. |
 | RF Explorer (classic, Plus, Slim) | Untested | Serial support for WSUB1G, WSUB1G+, and 6G Combo+ (not RF Explorer Pro), plus overload, wraparound, and block-offset integrity checks. |
 
-> **RF input safety:** The tinySA maximum safe input is **+10 dBm**. Always check amplified antenna distribution outputs before connecting, keep attenuation fixed during recordings, and avoid enabling the built-in LNA on strong feeds. On RF Explorer units, use a DC block whenever an antenna output may carry bias power.
+> **RF input safety:** The tinySA Ultra family maximum safe input is **+6 dBm** at 0 dB attenuation (**+10 dBm** on the original tinySA Basic). Always check amplified antenna distribution outputs before connecting, keep attenuation fixed during recordings, and avoid enabling the built-in LNA on strong feeds. On RF Explorer units, use a DC block whenever an antenna output may carry bias power.
 
 ## Export Formats
 

@@ -114,6 +114,7 @@ class RFExplorerProfile:
             attenuation_min_db=atten_min,
             attenuation_max_db=atten_max,
             lna_attenuation_mutually_exclusive=self.supports_lna,
+            max_safe_input_dbm=None,
             model_id=self.model.value,
             supports_ultra=False,
             supports_high_input=self.supports_high_input,

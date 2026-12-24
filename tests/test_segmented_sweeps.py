@@ -5,12 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from clean_sweep.devices.protocol import (
+from pedestal_rf.devices.protocol import (
     check_rbw_step_ratio,
     points_for_step,
     rbw_for_step,
 )
-from clean_sweep.devices.segmented import (
+from pedestal_rf.devices.segmented import (
     BoundaryStatus,
     compute_overlap_baseline_diff_db,
     evaluate_boundary_passes,
@@ -20,8 +20,8 @@ from clean_sweep.devices.segmented import (
     planned_join_ranges_mhz,
     stitch_segments,
 )
-from clean_sweep.devices.simulated import SimulatedDriver
-from clean_sweep.export_wwb import run_pre_export_sanity_checks
+from pedestal_rf.devices.simulated import SimulatedDriver
+from pedestal_rf.export_wwb import run_pre_export_sanity_checks
 
 
 def test_plan_segments_single_and_overlapping_grid_alignment() -> None:

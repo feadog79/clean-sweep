@@ -8,7 +8,7 @@ import struct
 import sys
 from pathlib import Path
 
-from clean_sweep.presets import PresetStore, ScanPreset
+from pedestal_rf.presets import PresetStore, ScanPreset
 
 
 class _MinimalFakeSerial:

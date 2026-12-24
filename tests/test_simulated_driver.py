@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from clean_sweep.devices.base import FrequencyRangeError
-from clean_sweep.devices.simulated import SimulatedDriver
-from clean_sweep.models import SafetyLevel, evaluate_input_safety
+from pedestal_rf.devices.base import FrequencyRangeError
+from pedestal_rf.devices.simulated import SimulatedDriver
+from pedestal_rf.models import SafetyLevel, evaluate_input_safety
 
 
 def test_simulated_driver_streaming_and_rf_response() -> None:

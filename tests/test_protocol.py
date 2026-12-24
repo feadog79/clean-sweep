@@ -7,8 +7,8 @@ import struct
 import numpy as np
 import pytest
 
-from clean_sweep.devices.base import ConfigurationError, FrequencyRangeError, ProtocolError
-from clean_sweep.devices.protocol import (
+from pedestal_rf.devices.base import ConfigurationError, FrequencyRangeError, ProtocolError
+from pedestal_rf.devices.protocol import (
     SCANRAW_OPT_CONTINUOUS_UNBUFFERED,
     TINYSA4_RAW_OFFSET_DBM,
     TINYSA4_RAW_SCALE,
@@ -34,7 +34,7 @@ from clean_sweep.devices.protocol import (
     raw_counts_to_dbm,
     validate_tinysa4_settings,
 )
-from clean_sweep.models import SafetyLevel, SweepSettings, evaluate_input_safety
+from pedestal_rf.models import SafetyLevel, SweepSettings, evaluate_input_safety
 
 
 def make_scanraw_frame(raw_counts: list[int]) -> bytes:

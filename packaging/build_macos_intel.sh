@@ -16,12 +16,12 @@ if [[ "${HOST_ARCH}" != "x86_64" ]]; then
 fi
 
 VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
-DMG_PATH="dist/Clean-Sweep-${VERSION}-macos-x86_64.dmg"
+DMG_PATH="dist/Pedestal-RF-${VERSION}-macos-x86_64.dmg"
 
-echo "Building Clean Sweep v${VERSION} for macOS x86_64..."
+echo "Building Pedestal RF v${VERSION} for macOS x86_64..."
 uv sync --group packaging
-uv run pyinstaller --noconfirm --clean packaging/clean_sweep.spec
-uv run python packaging/smoke_test_bundle.py --bundle "dist/Clean Sweep.app"
+uv run pyinstaller --noconfirm --clean packaging/pedestal_rf.spec
+uv run python packaging/smoke_test_bundle.py --bundle "dist/Pedestal RF.app"
 ./packaging/build_macos_dmg.sh x86_64
 
 echo ""

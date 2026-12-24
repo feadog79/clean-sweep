@@ -14,8 +14,8 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from clean_sweep.devices.protocol import points_for_step
-from clean_sweep.export_wwb import (
+from pedestal_rf.devices.protocol import points_for_step
+from pedestal_rf.export_wwb import (
     AggregationMode,
     ExportFormat,
     ExportPreferences,
@@ -23,17 +23,17 @@ from clean_sweep.export_wwb import (
     default_export_format_for_profile,
     run_pre_export_sanity_checks,
 )
-from clean_sweep.gui.export_dialogs import ExportScanDialog
-from clean_sweep.gui.main_window import MainWindow
-from clean_sweep.models import DeviceInfo, Sweep, SweepSettings
-from clean_sweep.presets import (
+from pedestal_rf.gui.export_dialogs import ExportScanDialog
+from pedestal_rf.gui.main_window import MainWindow
+from pedestal_rf.models import DeviceInfo, Sweep, SweepSettings
+from pedestal_rf.presets import (
     DEFAULT_PRESETS,
     CheckProfile,
     PresetCategory,
     PresetStore,
 )
-from clean_sweep.report_pdf import export_survey_report_pdf
-from clean_sweep.signal_list import detect_signals, export_sweeps_to_signal_list_csv
+from pedestal_rf.report_pdf import export_survey_report_pdf
+from pedestal_rf.signal_list import detect_signals, export_sweeps_to_signal_list_csv
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 UHF_SCAN_A = FIXTURES_DIR / "uhf_scan_A.csv"

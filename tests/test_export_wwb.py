@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from clean_sweep.devices.segmented import BoundaryStatus
-from clean_sweep.devices.simulated import SimulatedDriver
-from clean_sweep.export_wwb import (
+from pedestal_rf.devices.segmented import BoundaryStatus
+from pedestal_rf.devices.simulated import SimulatedDriver
+from pedestal_rf.export_wwb import (
     AggregationMode,
     ExportFormat,
     ExportPreferences,
@@ -28,8 +28,8 @@ from clean_sweep.export_wwb import (
     run_pre_export_sanity_checks,
     validate_wwb_trace,
 )
-from clean_sweep.models import DeviceInfo, OverlapBoundaryRecord, Sweep, SweepSettings
-from clean_sweep.recording import SessionRecorder, load_session
+from pedestal_rf.models import DeviceInfo, OverlapBoundaryRecord, Sweep, SweepSettings
+from pedestal_rf.recording import SessionRecorder, load_session
 
 
 def _make_sweep(

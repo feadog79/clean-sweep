@@ -14,18 +14,18 @@ UNSIGNED_BETA_NOTES = """
 These beta builds are not code-signed or notarized yet, so your operating system will warn on first launch.
 
 ### macOS (Apple Silicon and Intel)
-1. Open the `.dmg` file and drag **Clean Sweep** to **Applications**.
-2. Try launching **Clean Sweep** once from **Applications**, then open **System Settings > Privacy & Security** and click **Open Anyway**.
+1. Open the `.dmg` file and drag **Pedestal RF** to **Applications**.
+2. Try launching **Pedestal RF** once from **Applications**, then open **System Settings > Privacy & Security** and click **Open Anyway**.
 3. Only if macOS says the app "is damaged" and refuses to offer Open Anyway, run this command in Terminal:
    ```bash
-   xattr -cr "/Applications/Clean Sweep.app"
+   xattr -cr "/Applications/Pedestal RF.app"
    ```
    This removes the downloaded quarantine flag so macOS will open the unsigned app.
 
 ### Windows (x64)
-1. Run the installer (`.exe`) or extract the portable `.zip` and launch `Clean Sweep.exe`.
+1. Run the installer (`.exe`) or extract the portable `.zip` and launch `Pedestal RF.exe`.
 2. If Windows SmartScreen appears, click **More info**, then click **Run anyway**.
-3. Uninstalling keeps your saved presets, settings, and logs in `%LOCALAPPDATA%\\Clean Sweep`.
+3. Uninstalling keeps your saved presets, settings, and logs in `%LOCALAPPDATA%\\Pedestal RF`.
 """
 
 
@@ -75,7 +75,7 @@ def build_release_notes(
         )
     changelog_text = changelog_path.read_text(encoding="utf-8")
     section = extract_changelog_section(changelog_text, expected_version)
-    notes = f"# Clean Sweep v{expected_version}\n\n{section}\n{UNSIGNED_BETA_NOTES.lstrip()}"
+    notes = f"# Pedestal RF v{expected_version}\n\n{section}\n{UNSIGNED_BETA_NOTES.lstrip()}"
     return expected_version, notes.rstrip() + "\n"
 
 

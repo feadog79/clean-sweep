@@ -1,4 +1,4 @@
-"""Tests for the headless `clean-sweep record` CLI."""
+"""Tests for the headless `pedestal-rf record` CLI."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from clean_sweep import cli
-from clean_sweep.recording import load_session
+from pedestal_rf import cli
+from pedestal_rf.recording import load_session
 
 
 def test_cli_parsers() -> None:

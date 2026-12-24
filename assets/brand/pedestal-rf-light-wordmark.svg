@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Pedestal RF">
+  <!-- Background (remove for transparent PDF placement) -->
+  <rect width="1024" height="1024" fill="#FFFFFF"/>
+
+  <!-- Uniform circular arc (30px stroke), flat-cut along baseline y=630 -->
+  <path fill="#1D4ED8" d="M 150.72 630 A 368 368 0 1 1 873.28 630 L 842.67 630 A 338 338 0 1 0 181.33 630 Z"/>
+
+  <!-- Left spectrum bars (print slate) -->
+  <g fill="#475569">
+    <rect x="239" y="508" width="54" height="122"/>
+    <rect x="321" y="444" width="54" height="186"/>
+    <rect x="403" y="364" width="54" height="266"/>
+    <rect x="485" y="294" width="54" height="336"/>
+  </g>
+
+  <!-- Right spectrum bars (print cobalt) -->
+  <g fill="#1D4ED8">
+    <rect x="567" y="426" width="54" height="204"/>
+    <rect x="649" y="380" width="54" height="250"/>
+    <rect x="731" y="486" width="54" height="144"/>
+  </g>
+
+  <!-- Pedestal plinth bar (30px height, flush with outer arc width) -->
+  <rect x="150.72" y="658" width="722.56" height="30" fill="#475569"/>
+
+  <!-- Wordmark -->
+  <text x="512" y="794" text-anchor="middle" fill="#475569"
+        font-family="'Inter', 'Helvetica Neue', 'SF Pro Display', Arial, sans-serif"
+        font-size="92" font-weight="700" letter-spacing="10">PEDESTAL RF</text>
+</svg>

@@ -1,10 +1,10 @@
-"""Smoke test for a built Clean Sweep PyInstaller --onedir bundle (macOS or Windows).
+"""Smoke test for a built Pedestal RF PyInstaller --onedir bundle (macOS or Windows).
 
 Checks:
 1. Main executable exists and `record --help` exits 0.
-2. Required bundled data files (licenses, pyproject.toml, brand SVG, guide, UI SVGs) exist.
+2. Required bundled data files (licenses, pyproject.toml, brand assets, guide, UI SVGs) exist.
 3. Qt/PySide6 dynamic libraries remain separate files (--onedir LGPL-3.0 check).
-4. Offscreen GUI launch runs cleanly for 3 seconds and writes `Starting Clean Sweep v<ver>` to log.
+4. Offscreen GUI launch runs cleanly for 3 seconds and writes `Starting Pedestal RF v<ver>` to log.
 """
 
 from __future__ import annotations
@@ -22,21 +22,22 @@ REQUIRED_RESOURCES = (
     "LICENSE",
     "THIRD_PARTY_LICENSES",
     "pyproject.toml",
-    "assets/brand/clean-sweep-header-lockup.svg",
+    "assets/brand/pedestal-rf-dark-icon.svg",
+    "assets/brand/pedestal-rf-light-wordmark.png",
     "assets/docs/getting_good_scans.md",
-    "clean_sweep/gui/assets/chevron_up.svg",
+    "pedestal_rf/gui/assets/chevron_up.svg",
 )
 
 
 def _locate_bundle_paths(bundle: Path) -> tuple[Path, Path]:
     """Return `(executable_path, resources_root)` for a macOS .app or Windows/Linux onedir."""
     if bundle.suffix == ".app" and bundle.is_dir():
-        exe = bundle / "Contents" / "MacOS" / "Clean Sweep"
+        exe = bundle / "Contents" / "MacOS" / "Pedestal RF"
         res_root = bundle / "Contents" / "Resources"
         return exe, res_root
 
-    win_exe = bundle / "Clean Sweep.exe"
-    nix_exe = bundle / "Clean Sweep"
+    win_exe = bundle / "Pedestal RF.exe"
+    nix_exe = bundle / "Pedestal RF"
     exe = win_exe if win_exe.exists() else nix_exe
     internal = bundle / "_internal"
     res_root = internal if internal.is_dir() else bundle
@@ -101,7 +102,7 @@ def run_smoke_test(bundle_path: Path) -> int:
 
     expected_ver = _read_expected_version()
 
-    with tempfile.TemporaryDirectory(prefix="clean_sweep_smoke_") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="pedestal_rf_smoke_") as tmp_dir:
         tmp_home = Path(tmp_dir)
         env = os.environ.copy()
         env["QT_QPA_PLATFORM"] = "offscreen"
@@ -159,12 +160,12 @@ def run_smoke_test(bundle_path: Path) -> int:
         print("OK: Offscreen GUI stayed alive for 3 seconds and terminated cleanly")
 
         # 3. Verify startup log entry with matching version
-        log_candidates = list(tmp_home.rglob("clean-sweep.log"))
+        log_candidates = list(tmp_home.rglob("pedestal-rf.log"))
         if not log_candidates:
-            print(f"FAIL: Expected clean-sweep.log inside temp profile {tmp_home}")
+            print(f"FAIL: Expected pedestal-rf.log inside temp profile {tmp_home}")
             return 1
         log_text = log_candidates[0].read_text(encoding="utf-8", errors="replace")
-        needle = f"Starting Clean Sweep v{expected_ver}"
+        needle = f"Starting Pedestal RF v{expected_ver}"
         if needle not in log_text:
             print(f"FAIL: Log {log_candidates[0]} did not contain {needle!r}:\n{log_text}")
             return 1
@@ -175,8 +176,8 @@ def run_smoke_test(bundle_path: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Smoke test a built Clean Sweep bundle.")
-    parser.add_argument("--bundle", required=True, type=Path, help="Path to Clean Sweep.app or dist/Clean Sweep folder")
+    parser = argparse.ArgumentParser(description="Smoke test a built Pedestal RF bundle.")
+    parser.add_argument("--bundle", required=True, type=Path, help="Path to Pedestal RF.app or dist/Pedestal RF folder")
     args = parser.parse_args(argv)
     return run_smoke_test(args.bundle)
 

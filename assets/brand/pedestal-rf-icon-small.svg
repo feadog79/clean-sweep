@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="64" height="64" role="img" aria-label="Pedestal RF">
+  <rect width="1024" height="1024" fill="#1E222A"/>
+  <path fill="#3B82F6" d="M 118 688 A 404 404 0 1 1 906 688 L 842 688 A 340 340 0 1 0 182 688 Z"/>
+  <g fill="#CBD5E1">
+    <rect x="238" y="486" width="84" height="202"/>
+    <rect x="356" y="388" width="84" height="300"/>
+    <rect x="474" y="280" width="84" height="408"/>
+  </g>
+  <g fill="#3B82F6">
+    <rect x="592" y="402" width="84" height="286"/>
+    <rect x="710" y="478" width="84" height="210"/>
+  </g>
+  <rect x="118" y="736" width="788" height="64" fill="#CBD5E1"/>
+</svg>

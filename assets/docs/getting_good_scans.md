@@ -11,7 +11,7 @@ Follow these checks before running a wireless microphone coordination scan.
 ## 2. Capture enough Max Hold time
 - Wireless microphones, two-way radios, and digital bursts come and go.
 - Record **Max Hold** for at least **3 to 5 minutes** for reliable coordination scans.
-- On segmented scans, Clean Sweep checks segment overlaps across multiple passes. Recording at least 3 full passes ensures the overlap check can reach a final pass or fail verdict.
+- On segmented scans, Pedestal checks segment overlaps across multiple passes. Recording at least 3 full passes ensures the overlap check can reach a final pass or fail verdict.
 
 ## 3. Scan each antenna zone separately
 - Take a separate labeled scan for each antenna feed you coordinate (for example, `Fin A output`, `Fin B output`, `Stage whip`, or `House RF`).
@@ -25,8 +25,8 @@ Follow these checks before running a wireless microphone coordination scan.
 ## 5. Verify your analyzer before critical shows
 - Run **Device > Verify this unit...** periodically and after firmware updates.
 - The guided check tests the built-in CAL output against the model profile target (for example, 30.000 MHz at -35.6 dBm on tinySA Ultra/Ultra+).
-- After a passing check, consider running the optional **2-minute internal spur map** with a 50 ohm terminator on RF so Clean Sweep marks known internal spurs on the plot and labels them as `likely internal` in Signal List exports.
+- After a passing check, consider running the optional **2-minute internal spur map** with a 50 ohm terminator on RF so Pedestal marks known internal spurs on the plot and labels them as `likely internal` in Signal List exports.
 
 ## 6. Reconnect the antenna after verification
 - Always remove the CAL-to-RF jumper cable (or 50 ohm terminator) and reconnect your antenna before resuming scans.
-- If the first sweep after verification on a TV-grid preset shows no signal more than 10 dB above the noise floor, Clean Sweep displays a reminder banner asking whether the antenna is connected.
+- If the first sweep after verification on a TV-grid preset shows no signal more than 10 dB above the noise floor, Pedestal RF displays a reminder banner asking whether the antenna is connected.

@@ -18,16 +18,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
 
 # Allow importing stdlib-only overlay modules without requiring numpy or PySide6 in CI.
-if "clean_sweep" not in sys.modules:
-    pkg = types.ModuleType("clean_sweep")
-    pkg.__path__ = [str(SRC_ROOT / "clean_sweep")]
-    sys.modules["clean_sweep"] = pkg
-if "clean_sweep.overlays" not in sys.modules:
-    ov_pkg = types.ModuleType("clean_sweep.overlays")
-    ov_pkg.__path__ = [str(SRC_ROOT / "clean_sweep" / "overlays")]
-    sys.modules["clean_sweep.overlays"] = ov_pkg
+if "pedestal_rf" not in sys.modules:
+    pkg = types.ModuleType("pedestal_rf")
+    pkg.__path__ = [str(SRC_ROOT / "pedestal_rf")]
+    sys.modules["pedestal_rf"] = pkg
+if "pedestal_rf.overlays" not in sys.modules:
+    ov_pkg = types.ModuleType("pedestal_rf.overlays")
+    ov_pkg.__path__ = [str(SRC_ROOT / "pedestal_rf" / "overlays")]
+    sys.modules["pedestal_rf.overlays"] = ov_pkg
 
-from clean_sweep.overlays.lms_dataset import (  # noqa: E402
+from pedestal_rf.overlays.lms_dataset import (  # noqa: E402
     LMS_DATABASE_PAGE_URL,
     LMS_REQUIRED_TABLES,
     build_lms_dataset_from_zip_dir,
@@ -35,7 +35,7 @@ from clean_sweep.overlays.lms_dataset import (  # noqa: E402
     serialize_lms_dataset_gz,
 )
 
-_USER_AGENT = "CleanSweep-LMS-Dataset-Builder/1.0 (+https://github.com/jw7997/clean-sweep)"
+_USER_AGENT = "PedestalRF-LMS-Dataset-Builder/1.0 (+https://github.com/jw7997/pedestal-rf)"
 
 
 def _download_bytes(url: str, *, timeout_s: float = 120.0) -> bytes:
@@ -59,10 +59,10 @@ def _write_index_html(out_dir: Path, *, source_date: str, station_count: int, gz
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Clean Sweep FCC LMS TV Dataset</title>
+  <title>Pedestal RF FCC LMS TV Dataset</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px;">
-  <h1>Clean Sweep FCC LMS TV Dataset</h1>
+  <h1>Pedestal RF FCC LMS TV Dataset</h1>
   <p>Source date: <strong>{source_date}</strong></p>
   <p>Active TV transmitter records (Licensed, Silent, and granted CP): <strong>{station_count:,}</strong></p>
   <p>Compressed dataset: <a href="tv_stations.json.gz">tv_stations.json.gz</a> ({gz_size / 1024:.1f} KB)</p>

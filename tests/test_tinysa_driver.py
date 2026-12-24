@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 import serial
 
-from clean_sweep.devices.base import (
+from pedestal_rf.devices.base import (
     DeviceDisconnectedError,
     DeviceIdentificationError,
     DeviceLockoutError,
 )
-from clean_sweep.devices.protocol import TINYSA4_RAW_OFFSET_DBM, TINYSA4_RAW_SCALE
-from clean_sweep.devices.tinysa import (
+from pedestal_rf.devices.protocol import TINYSA4_RAW_OFFSET_DBM, TINYSA4_RAW_SCALE
+from pedestal_rf.devices.tinysa import (
     TinySADriver,
     discover_tinysa_ports,
     normalize_macos_serial_port,

@@ -1,10 +1,14 @@
-# Clean Sweep
+# Pedestal RF
+
+RF scans you can trust.
+
+A pedestal is the flat-topped shape a digital TV channel makes on a spectrum scan, the first thing to learn when reading one.
 
 Beta. Tested on tinySA Ultra+ ZS406 only. Other tinySA models and RF Explorer support are untested.
 
-Clean Sweep is a desktop RF spectrum capture and verification app for **macOS** and **Windows**. It connects over USB to tinySA and RF Explorer analyzers, streams live spectrum and waterfall data, validates segmented sweeps for accuracy, and exports clean scan files ready for wireless microphone coordination tools like Shure Wireless Workbench, SoundBase, and IAS.
+Pedestal RF is a desktop RF spectrum capture and verification app for **macOS** and **Windows**. It connects over USB to tinySA and RF Explorer analyzers, streams live spectrum and waterfall data, validates segmented sweeps for accuracy, and exports clean scan files ready for wireless microphone coordination tools like Shure Wireless Workbench, SoundBase, and IAS.
 
-![Clean Sweep main window showing live UHF spectrum trace, Inferno waterfall, scan-detected TV channel overlays, and passing segment overlap checks](docs/screenshots/main-window.png)
+![Pedestal RF main window showing live UHF spectrum trace, Inferno waterfall, scan-detected TV channel overlays, and passing segment overlap checks](docs/screenshots/main-window.png)
 
 ## Key Features
 
@@ -54,20 +58,20 @@ Simulated scans cannot be exported as Coordination CSV or Sennheiser WSM CSV. Ot
 Release builds are **unsigned** during the beta, so macOS and Windows will display an unrecognized-developer warning on first launch.
 
 ### macOS (Apple Silicon and Intel)
-1. Download the matching `.dmg` (`arm64` for Apple Silicon, `x86_64` for Intel), open it, and drag **Clean Sweep** into **Applications**.
-2. Try launching **Clean Sweep** once from **Applications**, then open **System Settings > Privacy & Security** and click **Open Anyway**.
+1. Download the matching `.dmg` (`arm64` for Apple Silicon, `x86_64` for Intel), open it, and drag **Pedestal RF** into **Applications**.
+2. Try launching **Pedestal RF** once from **Applications**, then open **System Settings > Privacy & Security** and click **Open Anyway**.
 3. Only if macOS says the app "is damaged" and does not show **Open Anyway**, run:
    ```bash
-   xattr -cr "/Applications/Clean Sweep.app"
+   xattr -cr "/Applications/Pedestal RF.app"
    ```
    This removes the downloaded quarantine flag so macOS will open the unsigned app.
 
 Intel macOS builds are produced in CI when a runner is available, or locally on an Intel Mac using `./packaging/build_macos_intel.sh`.
 
 ### Windows (x64)
-1. Run the installer (`Clean-Sweep-<version>-windows-x64-setup.exe`) or extract the portable `.zip` and run `Clean Sweep.exe`.
+1. Run the installer (`Pedestal-RF-<version>-windows-x64-setup.exe`) or extract the portable `.zip` and run `Pedestal RF.exe`.
 2. If Windows SmartScreen appears, click **More info**, then click **Run anyway**.
-3. Uninstalling keeps your saved presets, settings, and logs in `%LOCALAPPDATA%\Clean Sweep`.
+3. Uninstalling keeps your saved presets, settings, and logs in `%LOCALAPPDATA%\Pedestal RF`.
 
 ## Running from Source
 
@@ -75,7 +79,7 @@ Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run clean-sweep
+uv run pedestal-rf
 ```
 
 Run the test suite:
@@ -89,27 +93,27 @@ QT_QPA_PLATFORM=offscreen uv run pytest -v
 Capture unattended scans directly from the terminal and export to Coordination CSV when done:
 
 ```bash
-uv run clean-sweep record --start 450M --stop 616M --step 100k --duration 5m --out scan.jsonl.gz --wwb-out scan.csv
+uv run pedestal-rf record --start 450M --stop 616M --step 100k --duration 5m --out scan.jsonl.gz --wwb-out scan.csv
 ```
 
 ## Building the Desktop Bundle (`--onedir`)
 
-Clean Sweep packages as a PyInstaller **onedir** bundle so Qt/PySide6 shared libraries remain separate, replaceable files in accordance with LGPL-3.0.
+Pedestal RF packages as a PyInstaller **onedir** bundle so Qt/PySide6 shared libraries remain separate, replaceable files in accordance with LGPL-3.0.
 
 ```bash
 uv sync --group packaging
-uv run pyinstaller --noconfirm --clean packaging/clean_sweep.spec
+uv run pyinstaller --noconfirm --clean packaging/pedestal_rf.spec
 ```
 
-On macOS, this outputs `dist/Clean Sweep.app`. On Windows, the same spec outputs `dist/Clean Sweep/Clean Sweep.exe` using `assets/brand/clean-sweep.ico`.
+On macOS, this outputs `dist/Pedestal RF.app`. On Windows, the same spec outputs `dist/Pedestal RF/Pedestal RF.exe` using `assets/brand/pedestal-rf.ico`.
 
 For release tagging, GitHub Pages LMS dataset setup, and the first-release checklist, see [RELEASING.md](RELEASING.md).
 
 ## Reporting Issues
 
-Open an issue on GitHub via **Help > Report an Issue...** (https://github.com/jw7997/clean-sweep/issues). When reporting hardware behavior or an untested analyzer, please attach a privacy-safe diagnostic zip from **Help > Save device diagnostic...**.
+Open an issue on GitHub via **Help > Report an Issue...** (https://github.com/jw7997/pedestal-rf/issues). When reporting hardware behavior or an untested analyzer, please attach a privacy-safe diagnostic zip from **Help > Save device diagnostic...**.
 
 ## Licensing
 
 - App license: MIT License, Copyright (c) 2026 Joe Wilson. See [LICENSE](LICENSE).
-- Third-party notices (including PySide6/Qt LGPL-3.0, Qt source locations, pyqtgraph, NumPy, and pyserial): see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) or **Help > About Clean Sweep... > Licenses...**.
+- Third-party notices (including PySide6/Qt LGPL-3.0, Qt source locations, pyqtgraph, NumPy, and pyserial): see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) or **Help > About Pedestal RF... > Licenses...**.

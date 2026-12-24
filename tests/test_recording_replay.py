@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from clean_sweep.devices.replay import ReplayDriver
-from clean_sweep.devices.simulated import SimulatedDriver
-from clean_sweep.recording import SessionRecorder, load_session
+from pedestal_rf.devices.replay import ReplayDriver
+from pedestal_rf.devices.simulated import SimulatedDriver
+from pedestal_rf.recording import SessionRecorder, load_session
 
 
 @pytest.mark.parametrize("suffix", [".jsonl", ".jsonl.gz"])

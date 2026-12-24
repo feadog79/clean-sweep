@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from clean_sweep.devices import (
+from pedestal_rf.devices import (
     ALL_SIMULATED_RFE_MODELS,
     RFE_DC_BLOCK_NOTICE,
     SILABS_CP210X_DRIVER_URL,
@@ -26,7 +26,7 @@ from clean_sweep.devices import (
     discover_rfe_ports,
     write_device_diagnostic_zip,
 )
-from clean_sweep.devices.rfexplorer_protocol import (
+from pedestal_rf.devices.rfexplorer_protocol import (
     build_rfe_command,
     build_rfe_config_command,
     build_rfe_input_stage_command,
@@ -41,16 +41,16 @@ from clean_sweep.devices.rfexplorer_protocol import (
     parse_rfe_c2m,
     parse_rfe_sweep_frame,
 )
-from clean_sweep.export_wwb import run_pre_export_sanity_checks
-from clean_sweep.gui.main_window import MainWindow
-from clean_sweep.integrity import (
+from pedestal_rf.export_wwb import run_pre_export_sanity_checks
+from pedestal_rf.gui.main_window import MainWindow
+from pedestal_rf.integrity import (
     check_rfe_block_offsets,
     check_rfe_pinned_rails,
     check_rfe_wraparound,
 )
-from clean_sweep.models import Sweep, SweepSettings
-from clean_sweep.presets import PresetStore
-from clean_sweep.reference_compare import compare_with_reference_scan, load_reference_trace
+from pedestal_rf.models import Sweep, SweepSettings
+from pedestal_rf.presets import PresetStore
+from pedestal_rf.reference_compare import compare_with_reference_scan, load_reference_trace
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -302,7 +302,7 @@ def test_rfe_integrity_checks_synthetic_faults_and_clean_controls() -> None:
     assert check_rfe_wraparound(freqs, amps_clean) is None
 
     # 3. Repeating 16.38 MHz block offsets
-    from clean_sweep.export_wwb import _detect_non_tv_edge_jumps
+    from pedestal_rf.export_wwb import _detect_non_tv_edge_jumps
 
     amps_blk = np.full_like(freqs, -96.0)
     for k in range(1, 9):

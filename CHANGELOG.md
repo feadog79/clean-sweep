@@ -1,6 +1,18 @@
 # Changelog
 
-All notable changes to Clean Sweep are documented in this file.
+All notable changes to Pedestal RF are documented in this file.
+
+## [Unreleased]
+
+### Changed
+- Renamed application from Clean Sweep to **Pedestal RF** ("RF scans you can trust.").
+- Updated bundle identifier to `com.joewilsononline.pedestalrf`, app data folder to `Pedestal RF`, log file to `pedestal-rf.log`, Python package to `pedestal_rf`, CLI command to `pedestal-rf`, and installer/artifact filenames to `Pedestal-RF-*`.
+- Replaced brand artwork with the new Pedestal RF icons and wordmarks (preserving all existing UI color tokens).
+- Updated GitHub repository, issue tracker, and FCC LMS GitHub Pages URLs to `jw7997/pedestal-rf`.
+- Updated exports (Survey Report PDF, PNG snapshot, `.meta.json` sidecars, recorded sessions, and diagnostic zips) to identify `Pedestal RF` while remaining backward-compatible with older `Clean Sweep` files.
+
+### Added
+- One-time first-launch migration from legacy `Clean Sweep`, `tinySA-RF-Capture`, and `tinySA RF Capture` app data folders (recorded via `legacy_migration_done` in `settings.json` and logged to `pedestal-rf.log`).
 
 ## [0.2.0] - 2026-12-19
 

@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from clean_sweep.devices import (
+from pedestal_rf.devices import (
     ALL_SIMULATED_MODELS,
     ConfigurationError,
     DeviceIdentificationError,
@@ -32,12 +32,12 @@ from clean_sweep.devices import (
     get_tinysa_profile,
     write_device_diagnostic_zip,
 )
-from clean_sweep.export_wwb import (
+from pedestal_rf.export_wwb import (
     BASIC_HIGH_INPUT_WARNING,
     export_sweeps_to_wwb_csv,
 )
-from clean_sweep.gui.main_window import MainWindow
-from clean_sweep.presets import PresetStore
+from pedestal_rf.gui.main_window import MainWindow
+from pedestal_rf.presets import PresetStore
 
 
 class _MockTinySASerial:

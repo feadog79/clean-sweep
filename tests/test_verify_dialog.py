@@ -16,25 +16,25 @@ import serial
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QTableWidget
 
-from clean_sweep.devices.profiles import TinySAModel, get_tinysa_profile
-from clean_sweep.devices.simulated import SimulatedDriver
-from clean_sweep.devices.spurs import (
+from pedestal_rf.devices.profiles import TinySAModel, get_tinysa_profile
+from pedestal_rf.devices.simulated import SimulatedDriver
+from pedestal_rf.devices.spurs import (
     InternalSpur,
     SpurMapResult,
     SpurMapStore,
     detect_internal_spurs,
     match_internal_spur,
 )
-from clean_sweep.devices.tinysa import TinySADriver
-from clean_sweep.devices.verification import (
+from pedestal_rf.devices.tinysa import TinySADriver
+from pedestal_rf.devices.verification import (
     UnitVerificationStore,
     has_signal_above_noise_floor,
 )
-from clean_sweep.gui.main_window import MainWindow
-from clean_sweep.gui.verify_dialog import VerifyUnitDialog, build_troubleshooting_hints
-from clean_sweep.models import Sweep, SweepSettings
-from clean_sweep.presets import DEFAULT_PRESETS, PresetStore
-from clean_sweep.signal_list import export_sweeps_to_signal_list_csv
+from pedestal_rf.gui.main_window import MainWindow
+from pedestal_rf.gui.verify_dialog import VerifyUnitDialog, build_troubleshooting_hints
+from pedestal_rf.models import Sweep, SweepSettings
+from pedestal_rf.presets import DEFAULT_PRESETS, PresetStore
+from pedestal_rf.signal_list import export_sweeps_to_signal_list_csv
 
 
 def _app() -> QApplication:

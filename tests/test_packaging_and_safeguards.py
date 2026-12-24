@@ -13,12 +13,12 @@ import pytest
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTextBrowser
 
-from clean_sweep import __version__
-from clean_sweep.devices.profiles import TinySAModel
-from clean_sweep.devices.simulated import SimulatedDriver
-from clean_sweep.devices.spurs import SpurMapStore
-from clean_sweep.devices.verification import UnitVerificationStore
-from clean_sweep.export_wwb import (
+from pedestal_rf import __version__
+from pedestal_rf.devices.profiles import TinySAModel
+from pedestal_rf.devices.simulated import SimulatedDriver
+from pedestal_rf.devices.spurs import SpurMapStore
+from pedestal_rf.devices.verification import UnitVerificationStore
+from pedestal_rf.export_wwb import (
     ExportFormat,
     ExportPreferences,
     ExportPrefsStore,
@@ -33,18 +33,18 @@ from clean_sweep.export_wwb import (
     is_simulated_scan,
     read_export_metadata,
 )
-from clean_sweep.gui.export_dialogs import ExportScanDialog, render_spectrum_snapshot_pixmap
-from clean_sweep.gui.help_dialogs import (
-    AboutCleanSweepDialog,
+from pedestal_rf.gui.export_dialogs import ExportScanDialog, render_spectrum_snapshot_pixmap
+from pedestal_rf.gui.help_dialogs import (
+    AboutPedestalDialog,
     GettingGoodScansDialog,
     LicensesDialog,
     ReportIssueDialog,
 )
-from clean_sweep.models import UnsupportedSchemaVersionError
-from clean_sweep.platform_utils import configure_app_logging, get_resource_path
-from clean_sweep.presets import PresetStore, ScanPreset
-from clean_sweep.recording import SessionRecorder, load_session, read_session_metadata
-from clean_sweep.report_pdf import export_survey_report_pdf
+from pedestal_rf.models import UnsupportedSchemaVersionError
+from pedestal_rf.platform_utils import configure_app_logging, get_resource_path
+from pedestal_rf.presets import PresetStore, ScanPreset
+from pedestal_rf.recording import SessionRecorder, load_session, read_session_metadata
+from pedestal_rf.report_pdf import export_survey_report_pdf
 
 
 def _app() -> QApplication:
@@ -71,7 +71,7 @@ def test_version_matches_pyproject_and_logging_records_version(tmp_path: Path, m
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     assert __version__ == data["project"]["version"]
 
-    monkeypatch.setattr("clean_sweep.platform_utils.get_app_data_dir", lambda migrate_legacy=True: tmp_path)
+    monkeypatch.setattr("pedestal_rf.platform_utils.get_app_data_dir", lambda migrate_legacy=True: tmp_path)
     log_path = configure_app_logging(app_version=__version__)
     assert log_path.exists()
     content = log_path.read_text(encoding="utf-8")
@@ -91,10 +91,16 @@ def test_licenses_and_help_dialogs_no_em_dashes() -> None:
     for required in ("PySide6", "LGPL", "download.qt.io", "pyqtgraph", "NumPy", "pyserial", "onedir"):
         assert required in tp_text
 
-    about = AboutCleanSweepDialog()
+    about = AboutPedestalDialog()
     assert __version__ in about.version_text
+    about_text = " ".join(lbl.text() for lbl in about.findChildren(QLabel))
     assert any(f"Version {__version__}" in lbl.text() for lbl in about.findChildren(QLabel))
-    assert "—" not in " ".join(lbl.text() for lbl in about.findChildren(QLabel))
+    assert "RF scans you can trust." in about_text
+    assert (
+        "A pedestal is the flat-topped shape a digital TV channel makes on a spectrum scan, "
+        "the first thing to learn when reading one."
+    ) in about_text
+    assert "—" not in about_text
 
     lic_dlg = LicensesDialog()
     assert lic_dlg.windowTitle().endswith("Licenses")
@@ -290,9 +296,9 @@ def test_extract_release_notes_validates_tag_and_changelog(tmp_path: Path) -> No
         changelog_path=changelog,
     )
     assert ver == __version__
-    assert f"# Clean Sweep v{__version__}" in notes
+    assert f"# Pedestal RF v{__version__}" in notes
     assert "Open Anyway" in notes
-    assert 'xattr -cr "/Applications/Clean Sweep.app"' in notes
+    assert 'xattr -cr "/Applications/Pedestal RF.app"' in notes
     assert "More info" in notes
     assert "Run anyway" in notes
     assert "—" not in notes
@@ -314,4 +320,54 @@ def test_extract_release_notes_validates_tag_and_changelog(tmp_path: Path) -> No
             pyproject_path=pyproject,
             changelog_path=empty_log,
         )
+
+
+def test_new_exports_say_pedestal_rf_and_legacy_clean_sweep_files_replay(tmp_path: Path) -> None:
+    import gzip
+    from pedestal_rf.devices.replay import ReplayDriver
+
+    info, sw = _make_sim_sweep()
+
+    # 1. New session archive and .meta.json sidecar say "Pedestal RF"
+    new_session = tmp_path / "new.jsonl.gz"
+    res = export_sweeps_to_session_archive(new_session, [sw], device_info=info)
+    new_meta = read_session_metadata(res.output_path)
+    assert new_meta.extra.get("app_name") == "Pedestal RF"
+
+    csv_out = tmp_path / "new_analysis.csv"
+    csv_res = export_sweeps_to_generic_csv(csv_out, [sw], device_info=info, write_metadata_sidecar=True)
+    sidecar = read_export_metadata(csv_res.output_path.with_suffix(csv_res.output_path.suffix + ".meta.json"))
+    assert sidecar["app_name"] == "Pedestal RF"
+
+    # 2. Legacy .meta.json saying "Clean Sweep" imports cleanly
+    legacy_meta_path = tmp_path / "legacy_scan.csv.meta.json"
+    legacy_meta_path.write_text(
+        json.dumps({"schema_version": 1, "app_name": "Clean Sweep", "app_version": "0.2.0"}),
+        encoding="utf-8",
+    )
+    loaded_meta = read_export_metadata(legacy_meta_path)
+    assert loaded_meta["app_name"] == "Clean Sweep"
+
+    # 3. Legacy .jsonl.gz saying "Clean Sweep" loads and replays normally
+    raw_lines = []
+    with gzip.open(res.output_path, "rt", encoding="utf-8") as fh:
+        for idx, line in enumerate(fh):
+            obj = json.loads(line)
+            if idx == 0 and obj.get("type") == "session_header":
+                obj.setdefault("extra", {})["app_name"] = "Clean Sweep"
+            raw_lines.append(json.dumps(obj))
+    legacy_session = tmp_path / "legacy_clean_sweep.jsonl.gz"
+    with gzip.open(legacy_session, "wt", encoding="utf-8") as fh:
+        fh.write("\n".join(raw_lines) + "\n")
+
+    legacy_hdr = read_session_metadata(legacy_session)
+    assert legacy_hdr.extra.get("app_name") == "Clean Sweep"
+    _m, legacy_sweeps = load_session(legacy_session)
+    assert len(legacy_sweeps) == 1
+
+    replay = ReplayDriver(legacy_session)
+    replay.connect()
+    replayed = list(replay.start_stream())
+    replay.disconnect()
+    assert len(replayed) == 1
 

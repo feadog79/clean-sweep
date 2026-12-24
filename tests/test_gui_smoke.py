@@ -12,15 +12,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from clean_sweep.export_wwb import AggregationMode
-from clean_sweep.gui.main_window import MainWindow
-from clean_sweep.overlays import (
+from pedestal_rf.export_wwb import AggregationMode
+from pedestal_rf.gui.main_window import MainWindow
+from pedestal_rf.overlays import (
     LocalRfLookupResult,
     TvStation,
     ZipLocation,
     find_tband_warnings,
 )
-from clean_sweep.presets import PresetStore
+from pedestal_rf.presets import PresetStore
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +40,7 @@ def test_main_window_simulated_stream_safety_overlays_and_bands(qapp, tmp_path) 
         qapp.processEvents()
 
         # Window title is app name only; initial status is plain "Not connected"; USB tinySA is default source
-        assert win.windowTitle() == "Clean Sweep"
+        assert win.windowTitle() == "Pedestal RF"
         assert win._device_info_label.text() == "Not connected"
         assert win._current_driver_mode() == "tinysa"
         assert "Disconnected" in win._top_conn_badge.text()
@@ -228,7 +228,7 @@ def test_live_stream_stop_and_export_and_completed_session_enum_regression(
     qapp, tmp_path, monkeypatch, caplog
 ) -> None:
     """Regressions (a) and (b): QComboBox str->Enum coercion, Stop-and-Export snapshot, and diagnostics."""
-    from clean_sweep.gui.export_dialogs import ExportScanDialog
+    from pedestal_rf.gui.export_dialogs import ExportScanDialog
 
     win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
     try:
@@ -260,7 +260,7 @@ def test_live_stream_stop_and_export_and_completed_session_enum_regression(
 
         # Confirming "Stop and Export" stops the stream, snapshots sweeps, and writes valid Coordination CSV + meta
         # Default blocks simulated scans; allow_simulated=True tests the snapshot plumbing
-        from clean_sweep.export_wwb import ExportValidationError, SIMULATED_COORDINATION_BLOCK_MSG
+        from pedestal_rf.export_wwb import ExportValidationError, SIMULATED_COORDINATION_BLOCK_MSG
 
         with pytest.raises(ExportValidationError, match=SIMULATED_COORDINATION_BLOCK_MSG):
             win.export_wwb_to_path(tmp_path / "blocked_sim.csv", stop_if_running=True)
@@ -323,7 +323,7 @@ def test_live_stream_stop_and_export_and_completed_session_enum_regression(
 
 def test_ui_cleanup_clear_sync_timed_auto_stop_dirty_settings_and_controls(qapp, tmp_path) -> None:
     """Verify all section 1 & 2 UI fixes: Clear Max/Avg sync, timed auto-stop, dirty settings, Replay, peak, WF."""
-    from clean_sweep.presets import ScanPreset
+    from pedestal_rf.presets import ScanPreset
 
     store = PresetStore(tmp_path / "presets.json")
     store.save_preset(ScanPreset("Custom Band", 470.0, 616.0, points=1461, rbw_khz=100.0, attenuation_db=0))
@@ -419,14 +419,14 @@ def test_export_dialogs_friendly_wording_reveal_in_finder_and_no_em_dashes(
     """Verify native macOS headline/body hierarchy, friendly wording, Reveal in Finder, and no em dashes."""
     from PySide6.QtWidgets import QWidget
 
-    from clean_sweep.export_wwb import (
+    from pedestal_rf.export_wwb import (
         GenericCsvExportResult,
         SanityCheckReport,
         SanityIssue,
         SanitySeverity,
         WwbExportResult,
     )
-    from clean_sweep.gui import export_dialogs
+    from pedestal_rf.gui import export_dialogs
 
     parent = QWidget()
     captured_boxes: list[dict[str, object]] = []
@@ -564,7 +564,7 @@ def test_macos_dark_appearance_scoped_stylesheets_and_primary_buttons(
     """Verify Dark ColorScheme declaration, dialog stylesheet isolation, primary buttons, and Stop default."""
     from PySide6.QtCore import Qt
 
-    from clean_sweep.gui import export_dialogs, styles
+    from pedestal_rf.gui import export_dialogs, styles
 
     win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
     try:
@@ -623,8 +623,8 @@ def test_export_scan_dialog_formats_options_preset_rbw_and_snapshot(
     from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import QLabel
 
-    from clean_sweep.export_wwb import ExportFormat
-    from clean_sweep.gui.export_dialogs import (
+    from pedestal_rf.export_wwb import ExportFormat
+    from pedestal_rf.gui.export_dialogs import (
         ExportScanDialog,
         RecordSessionDialog,
         render_spectrum_snapshot_pixmap,

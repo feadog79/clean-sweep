@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Pedestal RF App Icon">
+  <rect width="1024" height="1024" fill="#1E222A"/>
+
+  <!-- Uniform circular arc (30px stroke), flat-cut along baseline y=702 -->
+  <path fill="#3B82F6" d="M 150.72 702 A 368 368 0 1 1 873.28 702 L 842.67 702 A 338 338 0 1 0 181.33 702 Z"/>
+
+  <!-- Left spectrum bars (cool silver) -->
+  <g fill="#CBD5E1">
+    <rect x="239" y="580" width="54" height="122"/>
+    <rect x="321" y="516" width="54" height="186"/>
+    <rect x="403" y="436" width="54" height="266"/>
+    <rect x="485" y="366" width="54" height="336"/>
+  </g>
+
+  <!-- Right spectrum bars (azure blue) -->
+  <g fill="#3B82F6">
+    <rect x="567" y="498" width="54" height="204"/>
+    <rect x="649" y="452" width="54" height="250"/>
+    <rect x="731" y="558" width="54" height="144"/>
+  </g>
+
+  <!-- Pedestal plinth bar (30px height, flush with outer arc width) -->
+  <rect x="150.72" y="730" width="722.56" height="30" fill="#CBD5E1"/>
+</svg>

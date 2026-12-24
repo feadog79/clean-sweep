@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-DEFAULT_LMS_URL = "https://jw7997.github.io/clean-sweep/tv_stations.json.gz"
+DEFAULT_LMS_URL = "https://jw7997.github.io/pedestal-rf/tv_stations.json.gz"
 EXPECTED_SCHEMA_VERSION = 1
 DEFAULT_MAX_AGE_DAYS = 14
 REQUIRED_FAILURE_MESSAGE = (
@@ -77,7 +77,7 @@ def check_lms_dataset(
         if file_path is not None:
             raw = file_path.read_bytes()
         else:
-            req = Request(url, headers={"User-Agent": "CleanSweep-Release-Gate/1.0"})
+            req = Request(url, headers={"User-Agent": "PedestalRF-Release-Gate/1.0"})
             with urlopen(req, timeout=timeout_s) as resp:
                 status = int(getattr(resp, "status", resp.getcode() or 200))
                 if status != 200:

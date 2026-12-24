@@ -1,10 +1,10 @@
 THIRD-PARTY SOFTWARE LICENSES AND NOTICES
 ===========================================
 
-Clean Sweep is distributed in a dynamic (onedir) application bundle layout.
+Pedestal RF is distributed in a dynamic (onedir) application bundle layout.
 The Qt 6 and PySide6 shared libraries are kept as separate, dynamically linked
 files inside the application bundle (for example, inside
-`Clean Sweep.app/Contents/Frameworks/` on macOS or the application directory on
+`Pedestal RF.app/Contents/Frameworks/` on macOS or the application directory on
 Windows). This allows users to inspect or replace the LGPL-licensed Qt libraries
 with compatible modified versions, in accordance with LGPL-3.0 Section 4(d).
 
@@ -18,7 +18,7 @@ Bundled Third-Party Components
      - Qt 6 source releases: https://download.qt.io/official_releases/qt/
      - PySide6 / Shiboken6 source: https://code.qt.io/cgit/pyside/pyside-setup.git
      - Qt LGPL compliance guide: https://www.qt.io/licensing/open-source-lgpl-obligations
-   Clean Sweep uses dynamically linked Qt libraries and does not modify Qt.
+   Pedestal RF uses dynamically linked Qt libraries and does not modify Qt.
 
 2. pyqtgraph
    License: MIT License
@@ -41,7 +41,7 @@ Bundled Third-Party Components
 
 6. PyInstaller Bootloader (used to package desktop bundles)
    License: GNU General Public License v2.0 with the PyInstaller Bootloader
-   Exception (permits bundling and distributing Clean Sweep under its own license).
+   Exception (permits bundling and distributing Pedestal RF under its own license).
    Project URL: https://pyinstaller.org/
 
 -------------------------------------------------------------------------------
@@ -134,7 +134,7 @@ if you also do each of the following:
         Library already present on the user's computer system, and (b) will
         operate properly with a modified version of the Library that is
         interface-compatible with the Linked Version.
-     (Clean Sweep uses dynamic shared libraries kept as separate, replaceable
+     (Pedestal RF uses dynamic shared libraries kept as separate, replaceable
       files inside its onedir bundle.)
   e) Provide Installation Information, but only if you would otherwise be
      required to provide such information under section 6 of the GNU GPL, and

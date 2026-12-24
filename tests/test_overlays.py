@@ -10,10 +10,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from clean_sweep.channel_plans import ChannelGrid
-from clean_sweep.devices.segmented import detect_occupied_tv_channels, tv_channels_from_grids
-from clean_sweep.models import Sweep, SweepSettings
-from clean_sweep.overlays import (
+from pedestal_rf.channel_plans import ChannelGrid
+from pedestal_rf.devices.segmented import detect_occupied_tv_channels, tv_channels_from_grids
+from pedestal_rf.models import Sweep, SweepSettings
+from pedestal_rf.overlays import (
     LMS_DATASET_SCHEMA_VERSION,
     US_SPECTRUM_BANDS,
     US_TBAND_METROS,
@@ -34,7 +34,7 @@ from clean_sweep.overlays import (
     serialize_lms_dataset_gz,
     tv_channel_to_mhz,
 )
-from clean_sweep.overlays.fcc_tv import TV_CACHE_MAX_AGE_DAYS, _cache_file_for, _lms_cache_path, _lms_meta_path
+from pedestal_rf.overlays.fcc_tv import TV_CACHE_MAX_AGE_DAYS, _cache_file_for, _lms_cache_path, _lms_meta_path
 
 # Real pipe-delimited sample rows captured from transition.fcc.gov/fcc-bin/tvq?list=4
 SAMPLE_FCC_TVQ = """\
@@ -212,7 +212,7 @@ def test_html_maintenance_page_rejected_logged_and_not_cached(
         "<body>Our system is undergoing maintenance upgrades. Please check back later.</body></html>"
     )
     tvq_url = "https://transition.fcc.gov/fcc-bin/tvq?list=4&dist=80.47"
-    with caplog.at_level(logging.WARNING, logger="clean_sweep.overlays.fcc_tv"):
+    with caplog.at_level(logging.WARNING, logger="pedestal_rf.overlays.fcc_tv"):
         with pytest.raises(OverlayLookupError, match="maintenance"):
             parse_fcc_tvq_response(html, url=tvq_url, http_status=200)
 
@@ -403,9 +403,9 @@ def test_main_window_detected_tv_overlay_toggle_and_labels(
 ) -> None:
     from PySide6.QtWidgets import QApplication
 
-    from clean_sweep.gui.main_window import MainWindow
-    from clean_sweep.overlays.fcc_tv import LocalRfLookupResult, ZipLocation
-    from clean_sweep.presets import PresetStore
+    from pedestal_rf.gui.main_window import MainWindow
+    from pedestal_rf.overlays.fcc_tv import LocalRfLookupResult, ZipLocation
+    from pedestal_rf.presets import PresetStore
 
     app = QApplication.instance() or QApplication([])
     win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
@@ -427,7 +427,7 @@ def test_main_window_detected_tv_overlay_toggle_and_labels(
             source_label="FCC LMS, 2026-12-19",
             data_date="2026-12-19",
         )
-        with caplog.at_level(logging.INFO, logger="clean_sweep.gui.main_window"):
+        with caplog.at_level(logging.INFO, logger="pedestal_rf.gui.main_window"):
             win.apply_overlay_result(res_lms)
             win.apply_overlay_result(res_lms)
         assert "Source: FCC LMS, 2026-12-19" in win._overlay_status_text.toPlainText()
@@ -617,7 +617,7 @@ def test_build_lms_dataset_joins_lic_silent_cp_and_excludes_invalid() -> None:
     assert len(parsed.stations) == 3
 
     # Future schema_version rejected
-    from clean_sweep.models import UnsupportedSchemaVersionError
+    from pedestal_rf.models import UnsupportedSchemaVersionError
 
     bad_json = json.dumps({"schema_version": 99, "source_date": "2026-12-19", "stations": []}).encode("utf-8")
     with pytest.raises(UnsupportedSchemaVersionError, match="newer than supported"):
@@ -745,9 +745,9 @@ def test_lookup_source_fallback_order_lms_then_tvq_then_cache(tmp_path: Path) ->
 def test_silent_stations_marked_in_overlay_signal_list_and_pdf(tmp_path: Path) -> None:
     from PySide6.QtWidgets import QApplication
 
-    from clean_sweep.gui.spectrum_widget import SpectrumWaterfallWidget
-    from clean_sweep.report_pdf import export_survey_report_pdf
-    from clean_sweep.signal_list import detect_signals
+    from pedestal_rf.gui.spectrum_widget import SpectrumWaterfallWidget
+    from pedestal_rf.report_pdf import export_survey_report_pdf
+    from pedestal_rf.signal_list import detect_signals
 
     _app = QApplication.instance() or QApplication([])
     silent_st = TvStation(

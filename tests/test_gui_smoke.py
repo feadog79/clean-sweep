@@ -955,3 +955,75 @@ def test_hovering_spectrum_with_long_overlay_context_does_not_widen_window(qapp,
     finally:
         win.close()
         qapp.processEvents()
+
+
+def test_apply_during_live_scan_preserves_single_worker_and_ignores_stale_signals(
+    qapp, tmp_path, monkeypatch
+) -> None:
+    """Apply during streaming must keep exactly one tracked worker and ignore stale signals."""
+    from PySide6.QtWidgets import QMessageBox
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda _parent, title, text, *a, **kw: warnings.append(f"{title}: {text}"),
+    )
+
+    def _wait_until(pred, timeout_s: float = 3.0) -> bool:
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            if pred():
+                return True
+            time.sleep(0.02)
+        return pred()
+
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        win._driver_combo.setCurrentIndex(win._driver_combo.findData("simulated"))
+        win._on_connect_clicked()
+        qapp.processEvents()
+        win._on_start_stream_clicked()
+        assert _wait_until(lambda: len(win._captured_sweeps) >= 1)
+
+        for i in range(12):
+            start_mhz = 470.0 + (i % 4) * 10.0
+            stop_mhz = start_mhz + 40.0
+            win._start_mhz_spin.setValue(start_mhz)
+            win._stop_mhz_spin.setValue(stop_mhz)
+            win._on_apply_settings_clicked()
+            # Drain queued signals from the previous worker right after restart
+            time.sleep(0.03)
+            qapp.processEvents()
+            assert win._is_streaming() is True, f"Iteration {i}: lost track of running worker"
+            assert win._worker is not None and win._worker.isRunning()
+            assert win._bar_stream_btn.text() == "Stop Stream"
+
+        # Wait briefly and verify no stale sweeps leaked into the final session
+        expected_start_hz = int(round(win._start_mhz_spin.value() * 1e6))
+        expected_stop_hz = int(round(win._stop_mhz_spin.value() * 1e6))
+        assert _wait_until(lambda: len(win._captured_sweeps) >= 1)
+        qapp.processEvents()
+        assert win._is_streaming() is True
+        assert win._bar_stream_btn.text() == "Stop Stream"
+        for sw in win._captured_sweeps:
+            assert sw.settings.start_hz == expected_start_hz
+            assert sw.settings.stop_hz == expected_stop_hz
+
+        # Stuck worker: _stop_worker returns False, keeps reference, warns, blocks 2nd worker
+        active_worker = win._worker
+        assert active_worker is not None
+        with monkeypatch.context() as mp:
+            mp.setattr(active_worker, "wait", lambda _ms=0: False)
+            assert win._stop_worker(timeout_ms=50) is False
+            assert win._worker is active_worker
+            assert any("still running" in msg.lower() or "stop" in msg.lower() for msg in warnings)
+            assert win._start_worker() is False
+            assert win._worker is active_worker
+    finally:
+        win._stop_worker()
+        if win._driver is not None and win._driver.is_connected:
+            win._on_disconnect_clicked()
+        win.close()
+        qapp.processEvents()

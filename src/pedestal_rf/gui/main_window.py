@@ -342,6 +342,7 @@ class MainWindow(QMainWindow):
         self._active_verify_dialog: VerifyUnitDialog | None = None
         self._last_trace_by_preset: dict[str, tuple[object, object]] = {}
         self._worker: AcquisitionWorker | None = None
+        self._retired_workers: list[AcquisitionWorker] = []
         self._overlay_worker: OverlayFetchWorker | None = None
         self._seg_test_worker: SegmentTestWorker | None = None
         self._verify_worker: UnitVerifyWorker | None = None
@@ -2782,7 +2783,11 @@ class MainWindow(QMainWindow):
             self._update_controls_state()
 
     def _on_disconnect_clicked(self) -> None:
-        self._stop_worker()
+        stopped = self._stop_worker(show_warning=True)
+        if not stopped and self._worker is not None:
+            if self._worker not in self._retired_workers:
+                self._retired_workers.append(self._worker)
+            self._worker = None
         self._stop_recording()
         if self._driver is not None:
             self._driver.disconnect()
@@ -2863,8 +2868,9 @@ class MainWindow(QMainWindow):
         if self._driver is None or not self._driver.is_connected:
             return
         was_streaming = self._is_streaming()
-        if was_streaming:
-            self._stop_worker()
+        if was_streaming and not self._stop_worker():
+            self._update_controls_state()
+            return
         try:
             applied = self._apply_settings_to_driver(self._driver)
             if applied:
@@ -2896,25 +2902,55 @@ class MainWindow(QMainWindow):
         self._start_worker()
 
     def _on_stop_stream_clicked(self) -> None:
-        self._stop_worker()
+        if not self._stop_worker():
+            self._update_controls_state()
+            return
         self._status_conn.setText("Stream paused.")
         self._update_controls_state()
 
-    def _start_worker(self) -> None:
+    def _prune_retired_workers(self) -> None:
+        self._retired_workers = [w for w in self._retired_workers if w.isRunning()]
+
+    def _start_worker(self) -> bool:
+        self._prune_retired_workers()
         if self._driver is None or self._is_streaming():
-            return
+            return False
+        if self._retired_workers:
+            msg = "A previous scan is still shutting down. Wait for it to finish before starting another scan."
+            self._status_conn.setText(msg)
+            QMessageBox.warning(self, "Scan Still Running", msg)
+            return False
         worker = AcquisitionWorker(self._driver, parent=self)
-        worker.sweep_received.connect(self._on_sweep_received)
-        worker.sweep_progress.connect(self._on_sweep_progress)
-        worker.disconnected.connect(self._on_device_disconnected)
-        worker.error_occurred.connect(self._on_worker_error)
-        worker.stream_finished.connect(self._on_stream_finished)
+        worker.sweep_received.connect(
+            lambda sweep, w=worker: self._on_worker_sweep_received(w, sweep)
+        )
+        worker.sweep_progress.connect(
+            lambda done, total, w=worker: self._on_worker_sweep_progress(w, done, total)
+        )
+        worker.disconnected.connect(
+            lambda reason, w=worker: self._on_worker_disconnected(w, reason)
+        )
+        worker.error_occurred.connect(
+            lambda message, w=worker: self._on_worker_error_from(w, message)
+        )
+        worker.stream_finished.connect(
+            lambda w=worker: self._on_worker_stream_finished(w)
+        )
+        worker.finished.connect(self._prune_retired_workers)
         self._worker = worker
         worker.start()
         self._status_conn.setText(
             f"Streaming from {self._device_info.model if self._device_info else 'device'}..."
         )
         self._update_controls_state()
+        return True
+
+    def _on_worker_sweep_progress(
+        self, worker: AcquisitionWorker, done_pts: int, total_pts: int
+    ) -> None:
+        if worker is not self._worker:
+            return
+        self._on_sweep_progress(done_pts, total_pts)
 
     def _on_sweep_progress(self, done_pts: int, total_pts: int) -> None:
         if total_pts > 0:
@@ -2922,13 +2958,29 @@ class MainWindow(QMainWindow):
             self._sweep_progress_bar.setValue(done_pts)
             self._sweep_progress_bar.setVisible(True)
 
-    def _stop_worker(self) -> None:
+    def _stop_worker(self, *, timeout_ms: int = 3000, show_warning: bool = True) -> bool:
         self._pulse_timer.stop()
         if self._worker is not None:
-            self._worker.request_stop()
-            self._worker.wait(3000)
+            worker = self._worker
+            worker.request_stop()
+            stopped = worker.wait(timeout_ms)
+            if not stopped and worker.isRunning():
+                msg = (
+                    "The current scan did not stop in time. Wait for it to finish "
+                    "or disconnect the device before starting another scan."
+                )
+                self._status_conn.setText("Could not stop the active scan in time.")
+                if show_warning:
+                    QMessageBox.warning(self, "Scan Still Running", msg)
+                return False
             self._worker = None
         self._sweep_progress_bar.setVisible(False)
+        return True
+
+    def _on_worker_sweep_received(self, worker: AcquisitionWorker, sweep: Sweep) -> None:
+        if worker is not self._worker:
+            return
+        self._on_sweep_received(sweep)
 
     def _on_sweep_received(self, sweep: Sweep) -> None:
         self._total_sweep_count += 1
@@ -2985,6 +3037,11 @@ class MainWindow(QMainWindow):
         if not self._bar_export_btn.isEnabled():
             self._bar_export_btn.setEnabled(True)
 
+    def _on_worker_disconnected(self, worker: AcquisitionWorker, reason: str) -> None:
+        if worker is not self._worker:
+            return
+        self._on_device_disconnected(reason)
+
     def _on_device_disconnected(self, reason: str) -> None:
         """Handle mid-stream USB disconnect gracefully without crashing."""
         self._stop_recording()
@@ -2998,10 +3055,20 @@ class MainWindow(QMainWindow):
         self._refresh_ports()
         self._update_controls_state()
 
+    def _on_worker_error_from(self, worker: AcquisitionWorker, message: str) -> None:
+        if worker is not self._worker:
+            return
+        self._on_worker_error(message)
+
     def _on_worker_error(self, message: str) -> None:
         self._status_conn.setText(f"Error: {message}")
         QMessageBox.warning(self, "Acquisition Error", message)
         self._update_controls_state()
+
+    def _on_worker_stream_finished(self, worker: AcquisitionWorker) -> None:
+        if worker is not self._worker:
+            return
+        self._on_stream_finished()
 
     def _on_stream_finished(self) -> None:
         self._worker = None
@@ -3132,12 +3199,12 @@ class MainWindow(QMainWindow):
         if isinstance(self._driver, SimulatedDriver):
             self._driver.set_overload_test_level(-2.0 if checked else None)
 
-    def _lock_attenuation_before_recording(self) -> None:
+    def _lock_attenuation_before_recording(self) -> bool:
         """Never allow Auto attenuation during recording; lock to fixed integer dB."""
         if self._lna_checkbox.isChecked():
-            return
+            return True
         if self._atten_combo.currentData() is not None:
-            return
+            return True
 
         fixed_db = 0
         if isinstance(self._driver, TinySADriver) and self._driver.is_connected:
@@ -3150,11 +3217,13 @@ class MainWindow(QMainWindow):
             self._atten_combo.setCurrentIndex(idx)
         if self._driver is not None and self._driver.is_connected and self._current_driver_mode() != "replay":
             was_streaming = self._is_streaming()
-            if was_streaming:
-                self._stop_worker()
-            self._apply_settings_to_driver(self._driver)
+            if was_streaming and not self._stop_worker():
+                return False
+            if not self._apply_settings_to_driver(self._driver):
+                return False
             if was_streaming:
                 self._start_worker()
+        return True
 
     def _refresh_recording_status_label(self) -> None:
         if self._recorder is None or not self._recorder.is_open:
@@ -3183,7 +3252,7 @@ class MainWindow(QMainWindow):
             if elapsed >= self._record_target_seconds:
                 count = self._recorder.sweep_count if self._recorder else 0
                 self._stop_recording()
-                self._stop_worker()
+                self._stop_worker(show_warning=False)
                 self._update_sanity_panel_and_overlap_banner()
                 self._update_controls_state()
                 self._status_conn.setText(
@@ -3264,7 +3333,8 @@ class MainWindow(QMainWindow):
             return False
 
         try:
-            self._lock_attenuation_before_recording()
+            if not self._lock_attenuation_before_recording():
+                return False
             eff_label = self._session_label if label is None else label
             eff_antenna = self._session_antenna if antenna is None else antenna
             eff_location = self._session_location if location is None else location
@@ -3329,7 +3399,8 @@ class MainWindow(QMainWindow):
             return False
 
         self._stop_recording()
-        self._stop_worker()
+        if not self._stop_worker():
+            return False
         self._status_conn.setText("Stream stopped for export.")
         self._update_sanity_panel_and_overlap_banner()
         self._update_controls_state()
@@ -3933,11 +4004,12 @@ class MainWindow(QMainWindow):
             if box.clickedButton() is not stop_btn:
                 return
             self._stop_recording()
-            self._stop_worker()
+            if not self._stop_worker():
+                return
 
         stream_was_active = self._is_streaming()
-        if stream_was_active:
-            self._stop_worker()
+        if stream_was_active and not self._stop_worker():
+            return
 
         profile = (
             self._active_profile
@@ -4018,8 +4090,8 @@ class MainWindow(QMainWindow):
             return
         out_path = Path(path_str)
         if self._driver is not None and self._driver.is_connected and self._current_driver_mode() != "replay":
-            if self._is_streaming():
-                self._stop_worker()
+            if self._is_streaming() and not self._stop_worker():
+                return
             self._pending_diag_path = out_path
             worker = DiagnosticCaptureWorker(self._driver, parent=self)
             worker.dumps_finished.connect(self._on_diag_dumps_finished)
@@ -4108,7 +4180,7 @@ class MainWindow(QMainWindow):
                 self._active_verify_dialog.cancel_and_cleanup()
             except Exception:
                 pass
-        self._stop_worker()
+        self._stop_worker(show_warning=False)
         if self._overlay_worker is not None and self._overlay_worker.isRunning():
             self._overlay_worker.wait(1500)
         if self._seg_test_worker is not None and self._seg_test_worker.isRunning():

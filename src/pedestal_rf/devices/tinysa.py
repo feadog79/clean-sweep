@@ -16,6 +16,7 @@ from serial.tools import list_ports
 
 from pedestal_rf.devices.base import (
     DeviceDisconnectedError,
+    DeviceError,
     DeviceIdentificationError,
     DeviceLockoutError,
     DeviceNotFoundError,

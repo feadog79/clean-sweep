@@ -351,3 +351,52 @@ def test_segmented_capture_retry_cable_offset_and_empirical_test() -> None:
     assert driver._settings.overlap_mhz == 2.0
     assert driver._settings.avoid_ranges_mhz == ((494.0, 500.0),)
     driver.disconnect()
+
+
+def test_tinysa_cal_verification_cancel_raises_device_error_turns_cal_off_and_restores_settings() -> None:
+    from pedestal_rf.devices.base import DeviceError
+
+    fake = FakeTinySASerial()
+    driver = TinySADriver(serial_factory=lambda dev, **kw: fake)
+    driver.connect("/dev/cu.usbmodem4001")
+    initial = driver.configure(
+        start_hz=450_000_000,
+        stop_hz=616_000_000,
+        points=1661,
+        rbw=100.0,
+        lna=False,
+        attenuation=5,
+    )
+
+    # 1. Cancel right after enable_cal (triggers line ~973)
+    def _cancel_after_enable(stage: str) -> None:
+        if stage == "enable_cal":
+            driver.stop_stream()
+
+    with pytest.raises(DeviceError, match="CAL verification cancelled"):
+        driver.run_cal_verification(progress_callback=_cancel_after_enable)
+
+    assert driver._cal_output_active is False
+    assert "caloutput off" in fake.commands_received
+    assert driver._settings.start_hz == initial.start_hz
+    assert driver._settings.stop_hz == initial.stop_hz
+    assert driver._settings.points == initial.points
+    assert driver._settings.attenuation_db == initial.attenuation_db
+
+    # 2. Simulate empty stream (StopIteration) during sweep (triggers line ~990)
+    fake.commands_received.clear()
+    orig_start_stream = driver.start_stream
+    driver.start_stream = lambda: iter(())  # type: ignore[method-assign]
+    try:
+        with pytest.raises(DeviceError, match="CAL verification cancelled"):
+            driver.run_cal_verification()
+    finally:
+        driver.start_stream = orig_start_stream  # type: ignore[method-assign]
+
+    assert driver._cal_output_active is False
+    assert "caloutput off" in fake.commands_received
+    assert driver._settings.start_hz == initial.start_hz
+    assert driver._settings.stop_hz == initial.stop_hz
+    assert driver._settings.points == initial.points
+    assert driver._settings.attenuation_db == initial.attenuation_db
+    driver.disconnect()

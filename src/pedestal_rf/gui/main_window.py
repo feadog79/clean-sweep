@@ -2735,6 +2735,13 @@ class MainWindow(QMainWindow):
                     f"Loaded replay ({driver.total_sweeps} sweeps): "
                     f"{self._replay_path.name if self._replay_path else ''}"
                 )
+                if driver.recovery_warning:
+                    self._status_conn.setText(driver.recovery_warning)
+                    QMessageBox.information(
+                        self,
+                        "Incomplete Recording Recovered",
+                        driver.recovery_warning,
+                    )
 
             self._refresh_device_info_label()
             self._update_controls_state()

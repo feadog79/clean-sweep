@@ -27,8 +27,9 @@ from pedestal_rf.models import (
     SessionMetadata,
     Sweep,
     SweepSettings,
+    UnsupportedSchemaVersionError,
 )
-from pedestal_rf.recording import load_session
+from pedestal_rf.recording import load_session_with_recovery
 
 
 class ReplayDriver(SpectrumAnalyzerDriver):
@@ -54,7 +55,17 @@ class ReplayDriver(SpectrumAnalyzerDriver):
         self._metadata: SessionMetadata | None = None
         self._sweeps: list[Sweep] = []
         self._device_info: DeviceInfo | None = None
+        self._was_truncated = False
+        self._recovery_warning: str | None = None
         self._settings = SweepSettings(start_hz=470_000_000, stop_hz=700_000_000, points=450)
+
+    @property
+    def was_truncated(self) -> bool:
+        return self._was_truncated
+
+    @property
+    def recovery_warning(self) -> str | None:
+        return self._recovery_warning
 
     @property
     def is_connected(self) -> bool:
@@ -81,13 +92,26 @@ class ReplayDriver(SpectrumAnalyzerDriver):
         if not path.exists():
             raise DeviceError(f"Recording file not found: {path}")
 
-        metadata, sweeps = load_session(path)
+        try:
+            res = load_session_with_recovery(path)
+        except UnsupportedSchemaVersionError:
+            raise
+        except (ValueError, OSError) as exc:
+            raise DeviceError(str(exc)) from exc
+
+        metadata, sweeps = res.metadata, res.sweeps
         if not sweeps:
+            if res.was_truncated:
+                raise DeviceError(
+                    f"Recording file {path.name} is incomplete or damaged; no complete sweeps could be recovered."
+                )
             raise DeviceError(f"Recording file contains no sweeps: {path}")
 
         self._session_path = path
         self._metadata = metadata
         self._sweeps = sweeps
+        self._was_truncated = res.was_truncated
+        self._recovery_warning = res.warning
         self._settings = sweeps[0].settings
         orig = metadata.device_info
         self._device_info = DeviceInfo(

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import gzip
 import json
+import zlib
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any
@@ -170,57 +172,139 @@ class SessionRecorder:
         self.close()
 
 
+@dataclass(frozen=True)
+class SessionLoadResult:
+    """Result of loading a recorded session, including truncation recovery status."""
+
+    metadata: SessionMetadata
+    sweeps: list[Sweep]
+    was_truncated: bool = False
+    warning: str | None = None
+
+
+def _read_session_lines_with_recovery(file_path: Path) -> tuple[list[str], bool]:
+    """Read UTF-8 JSONL lines from a complete or truncated `.jsonl`/`.jsonl.gz` file.
+
+    Opens strictly read-only and never modifies the source file.
+    Returns `(lines, was_truncated)`.
+    """
+    truncated = False
+    raw_bytes = bytearray()
+
+    with file_path.open("rb") as fh:
+        first_chunk = fh.read(65536)
+        if first_chunk[:2] == b"\x1f\x8b":
+            decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            chunk = first_chunk
+            while chunk:
+                try:
+                    raw_bytes.extend(decomp.decompress(chunk))
+                    if decomp.eof:
+                        break
+                except (zlib.error, EOFError, OSError):
+                    truncated = True
+                    break
+                chunk = fh.read(65536)
+            if not truncated:
+                try:
+                    raw_bytes.extend(decomp.flush())
+                except (zlib.error, EOFError, OSError):
+                    truncated = True
+                if not decomp.eof:
+                    truncated = True
+        else:
+            raw_bytes.extend(first_chunk)
+            while True:
+                chunk = fh.read(65536)
+                if not chunk:
+                    break
+                raw_bytes.extend(chunk)
+
+    text = bytes(raw_bytes).decode("utf-8", errors="replace")
+    lines = text.splitlines()
+    return lines, truncated
+
+
+def load_session_with_recovery(path: str | Path) -> SessionLoadResult:
+    """Load session metadata and every complete sweep before any truncation or damage."""
+    file_path = Path(path)
+    lines, truncated = _read_session_lines_with_recovery(file_path)
+
+    header_obj: dict[str, Any] | None = None
+    start_idx = 0
+    for idx, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Recording file {file_path.name} is incomplete or damaged and its session header could not be read."
+            ) from exc
+        if isinstance(obj, dict) and obj.get("type") == "session_header":
+            validate_schema_version(
+                obj,
+                current_version=SESSION_SCHEMA_VERSION,
+                format_label="Session file",
+            )
+            header_obj = obj
+            start_idx = idx + 1
+            break
+        raise ValueError(
+            f"Recording file {file_path.name} is incomplete or damaged and its session header could not be read."
+        )
+
+    if header_obj is None:
+        raise ValueError(
+            f"Recording file {file_path.name} is incomplete or damaged and its session header could not be read."
+        )
+
+    metadata = SessionMetadata.from_dict(header_obj)
+    default_device = metadata.device_info
+    sweeps: list[Sweep] = []
+
+    for raw_line in lines[start_idx:]:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            truncated = True
+            break
+        if isinstance(obj, dict) and obj.get("type") == "sweep":
+            try:
+                sweeps.append(record_to_sweep(obj, default_device=default_device))
+            except (KeyError, TypeError, ValueError):
+                truncated = True
+                break
+
+    warning = (
+        f"Recording file {file_path.name} was incomplete (likely interrupted before closing). "
+        f"Recovered {len(sweeps)} complete sweep(s)."
+        if truncated
+        else None
+    )
+    return SessionLoadResult(
+        metadata=metadata,
+        sweeps=sweeps,
+        was_truncated=truncated,
+        warning=warning,
+    )
+
+
 def read_session_metadata(path: str | Path) -> SessionMetadata:
     """Read only the session header metadata from a recorded file."""
-    file_path = Path(path)
-    opener = gzip.open if _is_gzip_file(file_path) else Path.open
-    with opener(file_path, mode="rt", encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            obj = json.loads(line)
-            if obj.get("type") == "session_header":
-                validate_schema_version(
-                    obj,
-                    current_version=SESSION_SCHEMA_VERSION,
-                    format_label="Session file",
-                )
-                return SessionMetadata.from_dict(obj)
-            break
-    raise ValueError(f"Recording file {file_path} does not start with a valid session_header.")
+    return load_session_with_recovery(path).metadata
 
 
 def iter_session_sweeps(path: str | Path) -> Iterator[Sweep]:
-    """Stream Sweep objects lazily from a recorded session file."""
-    file_path = Path(path)
-    opener = gzip.open if _is_gzip_file(file_path) else Path.open
-    default_device: DeviceInfo | None = None
-
-    with opener(file_path, mode="rt", encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                # Tolerate a truncated trailing line if a recording was interrupted abruptly
-                break
-            rec_type = obj.get("type")
-            if rec_type == "session_header":
-                validate_schema_version(
-                    obj,
-                    current_version=SESSION_SCHEMA_VERSION,
-                    format_label="Session file",
-                )
-                default_device = SessionMetadata.from_dict(obj).device_info
-            elif rec_type == "sweep":
-                yield record_to_sweep(obj, default_device=default_device)
+    """Stream Sweep objects from a recorded session file (recovering truncated files)."""
+    yield from load_session_with_recovery(path).sweeps
 
 
 def load_session(path: str | Path) -> tuple[SessionMetadata, list[Sweep]]:
-    """Load session metadata and all recorded sweeps into memory."""
-    metadata = read_session_metadata(path)
-    sweeps = list(iter_session_sweeps(path))
-    return metadata, sweeps
+    """Load session metadata and all complete recorded sweeps into memory."""
+    result = load_session_with_recovery(path)
+    return result.metadata, result.sweeps

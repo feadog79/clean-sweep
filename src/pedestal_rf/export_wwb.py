@@ -466,7 +466,9 @@ def resample_for_wwb_min_step(
             True,
         )
 
-    bin_indices = np.floor((freqs - start_hz) / min_step_hz).astype(np.int64)
+    max_k = int(math.floor((stop_hz - start_hz) / min_step_hz + 1e-9))
+    bin_indices = np.floor((freqs - start_hz) / min_step_hz + 0.5 + 1e-12).astype(np.int64)
+    bin_indices = np.clip(bin_indices, 0, max_k)
     unique_bins = np.unique(bin_indices)
 
     out_freqs = np.empty(unique_bins.size, dtype=np.float64)

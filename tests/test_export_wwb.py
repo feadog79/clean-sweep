@@ -749,3 +749,61 @@ def test_overlap_join_inconsistent_and_inconclusive_warnings(tmp_path: Path) -> 
     assert meta_dict["boundaries"][0]["status"] == "inconsistent"
     assert any(w["code"] == "segment_overlap_inconsistent" for w in meta_dict["warnings"])
     assert "—" not in chk_inc.summary and "—" not in chk_alt.summary
+
+
+def test_wwb_resampling_nearest_grid_point_no_downward_bias() -> None:
+    from pedestal_rf.export_wwb import resample_for_wwb_min_step
+
+    # 1. 5 kHz scan from 470.000 to 471.000 MHz
+    freqs = np.arange(470_000_000.0, 471_000_001.0, 5_000.0, dtype=np.float64)
+    amps = np.full(freqs.shape, -100.0, dtype=np.float64)
+    amps[np.argmin(np.abs(freqs - 470_520_000.0))] = -52.0
+    amps[np.argmin(np.abs(freqs - 470_505_000.0))] = -55.0
+
+    out_f, out_a, resampled = resample_for_wwb_min_step(freqs, amps, min_step_hz=25_000.0)
+    assert resampled is True
+    assert np.all(np.diff(out_f) > 0)
+    assert np.allclose(np.diff(out_f), 25_000.0)
+    assert out_f[0] >= freqs[0] and out_f[-1] <= freqs[-1]
+
+    # Peak at 470.520 MHz snaps up to 470.525 MHz (NOT down to 470.500 MHz)
+    idx_520 = int(np.argmin(np.abs(out_a - (-52.0))))
+    assert out_f[idx_520] == pytest.approx(470_525_000.0)
+    assert abs(out_f[idx_520] - 470_520_000.0) <= 12_500.0
+
+    # Peak at 470.505 MHz snaps down to 470.500 MHz (shift = 5 kHz <= 12.5 kHz)
+    idx_505 = int(np.argmin(np.abs(out_a - (-55.0))))
+    assert out_f[idx_505] == pytest.approx(470_500_000.0)
+    assert abs(out_f[idx_505] - 470_505_000.0) <= 12_500.0
+
+    # 2. Exact midpoint 470.5125 MHz moves by no more than 12.5 kHz
+    mid_freqs = np.arange(470_000_000.0, 471_000_001.0, 2_500.0, dtype=np.float64)
+    mid_amps = np.full(mid_freqs.shape, -100.0, dtype=np.float64)
+    mid_amps[np.argmin(np.abs(mid_freqs - 470_512_500.0))] = -48.0
+    mid_out_f, mid_out_a, mid_resampled = resample_for_wwb_min_step(mid_freqs, mid_amps, min_step_hz=25_000.0)
+    assert mid_resampled is True
+    mid_peak_f = mid_out_f[int(np.argmax(mid_out_a))]
+    assert abs(mid_peak_f - 470_512_500.0) <= 12_500.0
+    assert mid_out_f[0] >= mid_freqs[0] and mid_out_f[-1] <= mid_freqs[-1]
+
+    # 3. Non-25-kHz-multiple stop (470.000 to 470.990 MHz): peak near stop stays <= stop_hz
+    non_mult_f = np.arange(470_000_000.0, 470_990_001.0, 5_000.0, dtype=np.float64)
+    non_mult_a = np.full(non_mult_f.shape, -100.0, dtype=np.float64)
+    non_mult_a[-1] = -40.0  # 470.990 MHz would round to 471.000 MHz without clipping
+    nm_out_f, nm_out_a, nm_resampled = resample_for_wwb_min_step(non_mult_f, non_mult_a, min_step_hz=25_000.0)
+    assert nm_resampled is True
+    assert nm_out_f[0] >= non_mult_f[0]
+    assert nm_out_f[-1] <= non_mult_f[-1]
+    assert np.all(np.diff(nm_out_f) > 0)
+    assert np.allclose(np.diff(nm_out_f), 25_000.0)
+    assert float(np.max(nm_out_a)) == pytest.approx(-40.0)
+    assert nm_out_f[int(np.argmax(nm_out_a))] == pytest.approx(470_975_000.0)
+
+    # 4. Already 25 kHz or 100 kHz scan -> untouched (resampled is False)
+    for step in (25_000.0, 100_000.0):
+        wide_f = np.arange(470_000_000.0, 471_000_001.0, step, dtype=np.float64)
+        wide_a = np.linspace(-100.0, -60.0, wide_f.size, dtype=np.float64)
+        wf_out, wa_out, w_resampled = resample_for_wwb_min_step(wide_f, wide_a, min_step_hz=25_000.0)
+        assert w_resampled is False
+        assert np.array_equal(wf_out, wide_f)
+        assert np.array_equal(wa_out, wide_a)

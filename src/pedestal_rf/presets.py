@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import tempfile
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -520,14 +524,50 @@ class PresetStore:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else default_presets_path()
         self._user_presets: list[ScanPreset] = []
+        self._skipped_count: int = 0
+        self._backup_path: Path | None = None
+        self._load_warning: str | None = None
+        self._file_damaged: bool = False
         self.load()
+
+    @property
+    def skipped_count(self) -> int:
+        return self._skipped_count
+
+    @property
+    def backup_path(self) -> Path | None:
+        return self._backup_path
+
+    @property
+    def load_warning(self) -> str | None:
+        return self._load_warning
+
+    def _create_backup(self) -> Path | None:
+        if not self.path.exists():
+            return None
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        candidate = self.path.parent / f"{self.path.name}.bak-{stamp}"
+        counter = 1
+        while candidate.exists():
+            candidate = self.path.parent / f"{self.path.name}.bak-{stamp}-{counter}"
+            counter += 1
+        try:
+            shutil.copy2(self.path, candidate)
+        except OSError:
+            return None
+        self._backup_path = candidate
+        return candidate
 
     def load(self) -> list[ScanPreset]:
         self._user_presets = []
+        self._skipped_count = 0
+        self._backup_path = None
+        self._load_warning = None
+        self._file_damaged = False
         if self.path.exists():
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
-                items: list[Any] = []
+                items: list[Any] | None = None
                 if isinstance(raw, list):
                     # Legacy bare-list presets file (treated as older schema version 0)
                     items = raw
@@ -540,17 +580,65 @@ class PresetStore:
                     maybe_items = raw.get("presets", [])
                     if isinstance(maybe_items, list):
                         items = maybe_items
-                self._user_presets = [
-                    ScanPreset.from_dict(item, builtin=False)
-                    for item in items
-                    if isinstance(item, dict)
-                    and "name" in item
-                    and str(item["name"]) not in _BUILTIN_NAMES
-                ]
+                if items is None:
+                    self._file_damaged = True
+                    backup = self._create_backup()
+                    backup_msg = (
+                        f"A backup was saved to {backup}."
+                        if backup is not None
+                        else "A backup could not be created."
+                    )
+                    self._load_warning = (
+                        f"Presets file was unreadable and could not be loaded. {backup_msg}"
+                    )
+                    return self.all_presets()
+
+                loaded: list[ScanPreset] = []
+                skipped = 0
+                for item in items:
+                    if not isinstance(item, dict) or "name" not in item:
+                        skipped += 1
+                        continue
+                    raw_name = item["name"]
+                    if not isinstance(raw_name, str) or not raw_name.strip():
+                        skipped += 1
+                        continue
+                    if raw_name in _BUILTIN_NAMES:
+                        continue
+                    try:
+                        loaded.append(ScanPreset.from_dict(item, builtin=False))
+                    except (ValueError, KeyError, TypeError):
+                        skipped += 1
+
+                self._user_presets = loaded
+                if skipped > 0:
+                    self._skipped_count = skipped
+                    self._file_damaged = True
+                    backup = self._create_backup()
+                    noun = "preset" if skipped == 1 else "presets"
+                    backup_msg = (
+                        f"A backup was saved to {backup}."
+                        if backup is not None
+                        else "A backup could not be created."
+                    )
+                    self._load_warning = (
+                        f"Skipped {skipped} damaged {noun} while loading presets. "
+                        f"Valid presets were kept. {backup_msg}"
+                    )
             except UnsupportedSchemaVersionError:
                 raise
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, TypeError):
                 self._user_presets = []
+                self._file_damaged = True
+                backup = self._create_backup()
+                backup_msg = (
+                    f"A backup was saved to {backup}."
+                    if backup is not None
+                    else "A backup could not be created."
+                )
+                self._load_warning = (
+                    f"Presets file was unreadable and could not be loaded. {backup_msg}"
+                )
         return self.all_presets()
 
     def builtin_names(self) -> frozenset[str]:
@@ -606,8 +694,32 @@ class PresetStore:
 
     def _persist(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self._file_damaged and self._backup_path is None and self.path.exists():
+            self._create_backup()
         payload = {
             "schema_version": PRESETS_SCHEMA_VERSION,
             "presets": [p.to_dict() for p in self._user_presets],
         }
-        self.path.write_text(dumps_json(payload, indent=2) + "\n", encoding="utf-8")
+        text = dumps_json(payload, indent=2) + "\n"
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.path.parent,
+                prefix=f".{self.path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp:
+                tmp_path = Path(tmp.name)
+                tmp.write(text)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp_path, self.path)
+            tmp_path = None
+        finally:
+            if tmp_path is not None and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass

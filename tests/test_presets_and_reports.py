@@ -555,3 +555,129 @@ def test_old_replayed_session_uses_scan_date_not_export_date(qapp, tmp_path: Pat
     gen_meta = json.loads(Path(str(gen_res.output_path) + ".meta.json").read_text(encoding="utf-8"))
     assert gen_meta["date_utc"].startswith("2026-11-24T14:30:00")
     assert gen_meta["local_date"].startswith(old_date_str)
+
+
+def test_preset_store_skips_damaged_entries_backs_up_and_writes_atomically(qapp, tmp_path: Path) -> None:
+    import json
+
+    from pedestal_rf.presets import PRESETS_SCHEMA_VERSION, ScanPreset
+
+    # 1. Mixed valid and damaged entries (TypeError, KeyError, non-dict)
+    presets_path = tmp_path / "presets.json"
+    mixed_payload = {
+        "schema_version": PRESETS_SCHEMA_VERSION,
+        "presets": [
+            {
+                "name": "Valid One",
+                "start_mhz": 470.0,
+                "stop_mhz": 512.0,
+                "points": 421,
+                "rbw_khz": 100.0,
+                "lna": False,
+                "attenuation_db": 0,
+            },
+            {
+                "name": "Bad TypeError",
+                "start_mhz": None,
+                "stop_mhz": 512.0,
+                "points": 421,
+                "rbw_khz": 100.0,
+            },
+            {
+                "name": "Missing Stop",
+                "start_mhz": 470.0,
+                "points": 421,
+                "rbw_khz": 100.0,
+            },
+            "not-a-dict",
+            {
+                "name": "Valid Two",
+                "start_mhz": 520.0,
+                "stop_mhz": 560.0,
+                "points": 401,
+                "rbw_khz": 30.0,
+                "lna": False,
+                "attenuation_db": 5,
+            },
+        ],
+    }
+    original_mixed_bytes = (json.dumps(mixed_payload, indent=2) + "\n").encode("utf-8")
+    presets_path.write_bytes(original_mixed_bytes)
+
+    store = PresetStore(presets_path)
+    loaded_names = {p.name for p in store.all_presets()}
+    assert "Valid One" in loaded_names
+    assert "Valid Two" in loaded_names
+    assert "Bad TypeError" not in loaded_names
+    assert "Missing Stop" not in loaded_names
+    assert store.skipped_count == 3
+    assert store.backup_path is not None and store.backup_path.exists()
+    assert store.backup_path.read_bytes() == original_mixed_bytes
+    assert ".bak-" in store.backup_path.name
+    assert store.load_warning is not None
+    assert "3" in store.load_warning
+    assert str(store.backup_path) in store.load_warning
+    assert "—" not in store.load_warning
+
+    # UI shows visible non-blocking warning banner with skipped count and backup path
+    win = MainWindow(preset_store=store)
+    try:
+        assert not win._preset_warning_banner.isHidden()
+        banner_text = win._preset_warning_banner.text()
+        assert "3" in banner_text
+        assert str(store.backup_path) in banner_text
+        assert "—" not in banner_text
+    finally:
+        win.close()
+
+    # Saving a 3rd valid preset preserves the first 2, leaves no .tmp files, and leaves backup intact
+    store.save_preset(
+        ScanPreset(
+            name="Valid Three",
+            start_mhz=600.0,
+            stop_mhz=614.0,
+            points=141,
+            rbw_khz=100.0,
+            lna=False,
+            attenuation_db=0,
+        )
+    )
+    assert list(tmp_path.glob("*.tmp*")) == []
+    assert store.backup_path.read_bytes() == original_mixed_bytes
+
+    reloaded = PresetStore(presets_path)
+    reloaded_names = {p.name for p in reloaded.all_presets()}
+    assert {"Valid One", "Valid Two", "Valid Three"}.issubset(reloaded_names)
+    assert reloaded.skipped_count == 0
+    assert reloaded.load_warning is None
+
+    # 2. Whole file corrupt JSON
+    corrupt_dir = tmp_path / "corrupt"
+    corrupt_dir.mkdir()
+    corrupt_path = corrupt_dir / "presets.json"
+    corrupt_bytes = b"{broken json"
+    corrupt_path.write_bytes(corrupt_bytes)
+
+    corrupt_store = PresetStore(corrupt_path)
+    assert len(corrupt_store.all_presets()) >= 1  # built-ins loaded
+    assert corrupt_store.backup_path is not None and corrupt_store.backup_path.exists()
+    assert corrupt_store.backup_path.read_bytes() == corrupt_bytes
+    assert corrupt_store.load_warning is not None
+    assert "unreadable" in corrupt_store.load_warning.lower()
+    assert str(corrupt_store.backup_path) in corrupt_store.load_warning
+    assert "—" not in corrupt_store.load_warning
+
+    corrupt_store.save_preset(
+        ScanPreset(
+            name="Fresh Custom",
+            start_mhz=470.0,
+            stop_mhz=490.0,
+            points=201,
+            rbw_khz=100.0,
+            lna=False,
+            attenuation_db=0,
+        )
+    )
+    assert list(corrupt_dir.glob("*.tmp*")) == []
+    assert corrupt_store.backup_path.read_bytes() == corrupt_bytes
+    assert "Fresh Custom" in {p.name for p in PresetStore(corrupt_path).all_presets()}

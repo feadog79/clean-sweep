@@ -403,6 +403,10 @@ class MainWindow(QMainWindow):
         self._refresh_ports()
         self._update_rbw_and_step_display()
         self._update_controls_state()
+        if self._preset_store.load_warning:
+            logger.warning("%s", self._preset_store.load_warning)
+            self._preset_warning_banner.setText(self._preset_store.load_warning)
+            self._preset_warning_banner.setVisible(True)
 
     # ------------------------------------------------------------------ UI setup
 
@@ -449,6 +453,21 @@ class MainWindow(QMainWindow):
         ns_lay.addWidget(self._no_signal_dismiss_btn)
         self._no_signal_banner.setVisible(False)
         root_layout.addWidget(self._no_signal_banner)
+
+        # Damaged presets warning banner (hidden unless preset load skipped entries or backed up file)
+        self._preset_warning_banner = QLabel()
+        self._preset_warning_banner.setWordWrap(True)
+        self._preset_warning_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._preset_warning_banner.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._preset_warning_banner.setStyleSheet(
+            f"background-color: {DARK.warning_bg}; color: {DARK.warning}; "
+            f"border: 1px solid {DARK.warning}; border-radius: 6px; "
+            f"font-weight: 600; padding: 5px 12px;"
+        )
+        self._preset_warning_banner.setVisible(False)
+        root_layout.addWidget(self._preset_warning_banner)
 
         # Top action & live status bar
         root_layout.addWidget(self._build_quick_action_bar())

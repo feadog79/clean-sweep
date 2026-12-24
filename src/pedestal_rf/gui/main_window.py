@@ -2343,6 +2343,12 @@ class MainWindow(QMainWindow):
             self._show_error_dialog("Compare Error", "Could not compare against reference scan", exc)
             return
 
+        base_offset_db = float(self._captured_sweeps[-1].settings.cable_offset_db)
+        new_offset_db = round(base_offset_db + float(res.suggested_offset_db), 1)
+        min_offset = float(self._offset_db_spin.minimum())
+        max_offset = float(self._offset_db_spin.maximum())
+        offset_in_range = min_offset <= new_offset_db <= max_offset
+
         lines = [
             f"Reference: {ref_label}",
             f"Matched TV channels: {len(res.matched_channels)}",
@@ -2351,6 +2357,15 @@ class MainWindow(QMainWindow):
             f"Frequency shift: {res.freq_misalignment_khz:+.1f} kHz",
         ]
         if res.matched_channels:
+            lines.append(f"Scan offset used: {base_offset_db:+.1f} dB")
+            lines.append(
+                f"Suggested offset change: {res.suggested_offset_db:+.1f} dB (new offset: {new_offset_db:+.1f} dB)"
+            )
+            if abs(res.suggested_offset_db) >= 0.1 and not offset_in_range:
+                lines.append(
+                    f"Resulting offset ({new_offset_db:+.1f} dB) is outside the allowed range "
+                    f"({min_offset:+.1f} to {max_offset:+.1f} dB) and cannot be applied automatically."
+                )
             lines.append("")
             for ch in res.matched_channels[:8]:
                 lines.append(
@@ -2370,17 +2385,17 @@ class MainWindow(QMainWindow):
         safe_html = "<br/>".join(html.escape(line) for line in lines)
         box.setInformativeText(f"<div style='font-weight:normal;'>{safe_html}</div>")
         apply_btn = None
-        if res.matched_channels and abs(res.suggested_offset_db) >= 0.1:
+        if res.matched_channels and abs(res.suggested_offset_db) >= 0.1 and offset_in_range:
             apply_btn = box.addButton(
-                f"Apply Offset ({res.suggested_offset_db:+.1f} dB)",
+                f"Apply Offset ({new_offset_db:+.1f} dB)",
                 QMessageBox.ButtonRole.AcceptRole,
             )
         box.addButton(QMessageBox.StandardButton.Ok)
         box.exec()
         if apply_btn is not None and box.clickedButton() is apply_btn:
-            self._offset_db_spin.setValue(round(res.suggested_offset_db, 1))
+            self._offset_db_spin.setValue(new_offset_db)
             self._status_conn.setText(
-                f"Applied reference offset ({res.suggested_offset_db:+.1f} dB)."
+                f"Applied reference offset: {new_offset_db:+.1f} dB (change {res.suggested_offset_db:+.1f} dB)."
             )
 
     def _on_mode_pill_selected(self, idx: object) -> None:

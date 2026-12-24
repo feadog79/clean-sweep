@@ -1198,3 +1198,130 @@ def test_preview_join_plan_matches_driver_before_and_after_scan(qapp, tmp_path: 
 
     readme_text = (_Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     assert "placing joins inside occupied TV channels" not in readme_text
+
+
+def test_compare_reference_apply_offset_adds_to_scan_offset_and_rejects_out_of_range(
+    qapp, tmp_path: Path, monkeypatch
+) -> None:
+    import numpy as np
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    from pedestal_rf.models import Sweep, SweepSettings
+
+    freqs = np.linspace(470e6, 550e6, 801, dtype=np.float64)
+    tv_bands = [(476e6, 482e6), (506e6, 512e6), (536e6, 542e6)]
+
+    ref_amps = np.full(freqs.shape, -100.0, dtype=np.float64)
+    for lo, hi in tv_bands:
+        ref_amps[(freqs >= lo) & (freqs <= hi)] = -60.0
+    ref_csv = tmp_path / "ref.csv"
+    ref_csv.write_text(
+        "\n".join(f"{f / 1e6:.3f},{a:.1f}" for f, a in zip(freqs, ref_amps, strict=True)) + "\n",
+        encoding="utf-8",
+    )
+
+    def _run_compare(cur_dbm: float, scan_offset_db: float, click_apply: bool) -> tuple[list[str], str, float]:
+        win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+        captured_buttons: list[str] = []
+        captured_info: list[str] = []
+        try:
+            cur_amps = np.full(freqs.shape, -100.0, dtype=np.float64)
+            for lo, hi in tv_bands:
+                cur_amps[(freqs >= lo) & (freqs <= hi)] = cur_dbm
+            win._captured_sweeps.append(
+                Sweep(
+                    timestamp=100.0,
+                    frequencies_hz=freqs,
+                    amplitudes_dbm=cur_amps,
+                    device_id="tinySA4-1",
+                    firmware_version="v1.4-217",
+                    hardware_info="ZS406",
+                    settings=SweepSettings(
+                        470_000_000, 550_000_000, 801, rbw_khz=100.0, lna=False, attenuation_db=0, cable_offset_db=scan_offset_db
+                    ),
+                    raw_mode="scanraw",
+                )
+            )
+            win._offset_db_spin.setValue(scan_offset_db)
+            monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (str(ref_csv), "CSV"))
+
+            def _fake_exec(self_box: QMessageBox) -> int:
+                captured_info.append(self_box.informativeText())
+                for b in self_box.buttons():
+                    captured_buttons.append(b.text())
+                if click_apply:
+                    for b in self_box.buttons():
+                        if "Apply Offset" in b.text():
+                            self_box._clicked_btn = b  # type: ignore[attr-defined]
+                            return 0
+                ok_btn = self_box.button(QMessageBox.StandardButton.Ok)
+                self_box._clicked_btn = ok_btn  # type: ignore[attr-defined]
+                return 0
+
+            monkeypatch.setattr(QMessageBox, "exec", _fake_exec)
+            monkeypatch.setattr(
+                QMessageBox, "clickedButton", lambda self_box: getattr(self_box, "_clicked_btn", None)
+            )
+            win._on_compare_reference_clicked()
+            return captured_buttons, "\n".join(captured_info), float(win._offset_db_spin.value())
+        finally:
+            win.close()
+            qapp.processEvents()
+
+    # Scenario 1: scan offset +10.0 dB, current -63 vs ref -60 -> delta +3.0 -> resulting +13.0 dB
+    btns_1, _info_1, val_1 = _run_compare(cur_dbm=-63.0, scan_offset_db=10.0, click_apply=True)
+    apply_btns_1 = [t for t in btns_1 if "Apply Offset" in t]
+    assert len(apply_btns_1) == 1
+    assert "+13.0 dB" in apply_btns_1[0], f"Expected resulting offset +13.0 dB in button, got {apply_btns_1[0]!r}"
+    assert val_1 == pytest.approx(13.0)
+
+    # Scenario 2: scan offset +35.0 dB, current -70 vs ref -60 -> delta +10.0 -> resulting +45.0 dB (out of range)
+    btns_2, info_2, val_2 = _run_compare(cur_dbm=-70.0, scan_offset_db=35.0, click_apply=True)
+    assert not any("Apply Offset" in t for t in btns_2), f"Should not offer Apply Offset out of range: {btns_2}"
+    assert "+45.0 dB" in info_2
+    assert "outside" in info_2.lower()
+    assert val_2 == pytest.approx(35.0)
+
+
+def test_connect_with_rejected_settings_stays_connected_marks_pending_and_blocks_scan(
+    qapp, tmp_path: Path, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    warnings: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, msg: warnings.append((title, msg)))
+
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        win._driver_combo.setCurrentIndex(win._driver_combo.findData("simulated"))
+        win._scan_mode_combo.setCurrentIndex(win._scan_mode_combo.findData(False))
+        win._stop_mhz_spin.setValue(1200.0)
+        win._set_settings_dirty(False)  # Ensure connect itself marks settings pending
+
+        win._on_connect_clicked()
+        assert win._driver is not None and win._driver.is_connected
+        assert win._settings_dirty is True
+        assert "*" in win._apply_settings_btn.text()
+        assert "not applied" in win._status_conn.text().lower()
+
+        # Cannot scan default range until valid settings are applied
+        win._on_start_stream_clicked()
+        assert win._worker is None
+        assert not win._is_streaming()
+        assert win._start_worker() is False
+        assert win._worker is None
+
+        # Fix settings, apply, and verify streaming starts on the applied range
+        win._stop_mhz_spin.setValue(600.0)
+        win._on_apply_settings_clicked()
+        assert win._settings_dirty is False
+        win._on_start_stream_clicked()
+        assert _wait_until(lambda: len(win._captured_sweeps) >= 1)
+        assert win._captured_sweeps[0].settings.start_hz == 450_000_000
+        assert win._captured_sweeps[0].settings.stop_hz == 600_000_000
+    finally:
+        win._stop_worker()
+        if win._driver is not None and win._driver.is_connected:
+            win._on_disconnect_clicked()
+        win.close()
+        qapp.processEvents()

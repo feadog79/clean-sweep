@@ -378,6 +378,7 @@ class MainWindow(QMainWindow):
         self._rbw_manual_override: bool = False
         self._suppress_rbw_sync: bool = False
         self._settings_dirty: bool = False
+        self._settings_applied_to_driver: bool = False
         self._stream_pulse_phase: bool = True
 
         # Timed recording & streaming pulse timers
@@ -1883,8 +1884,12 @@ class MainWindow(QMainWindow):
         recording = self._is_recording()
 
         if connected:
-            self._top_conn_badge.setText("● Connected")
-            self._top_conn_badge.setObjectName("statusPillConnected")
+            if not self._settings_applied_to_driver and self._current_driver_mode() != "replay":
+                self._top_conn_badge.setText("● Connected (settings pending)")
+                self._top_conn_badge.setObjectName("statusPill")
+            else:
+                self._top_conn_badge.setText("● Connected")
+                self._top_conn_badge.setObjectName("statusPillConnected")
         else:
             self._top_conn_badge.setText("● Disconnected")
             self._top_conn_badge.setObjectName("statusPill")
@@ -2754,9 +2759,24 @@ class MainWindow(QMainWindow):
             self._apply_capabilities_to_ui()
 
             if mode != "replay":
-                self._apply_settings_to_driver(driver)
-                self._status_conn.setText(f"Connected: {info.model} ({info.firmware_version})")
+                self._settings_applied_to_driver = False
+                applied = False
+                try:
+                    applied = self._apply_settings_to_driver(driver)
+                except FrequencyRangeError as exc:
+                    self._show_ultra_mode_warning(str(exc))
+                except DeviceError as exc:
+                    QMessageBox.warning(self, "Configuration Error", str(exc))
+                if applied:
+                    self._status_conn.setText(f"Connected: {info.model} ({info.firmware_version})")
+                else:
+                    self._set_settings_dirty(True)
+                    self._status_conn.setText(
+                        f"Connected to {info.model}, but RF settings were not applied. "
+                        "Fix settings and click Apply."
+                    )
             elif isinstance(driver, ReplayDriver) and driver.session_metadata:
+                self._settings_applied_to_driver = True
                 meta = driver.session_metadata
                 if meta.notes and not self._session_label:
                     self._session_label = meta.notes
@@ -2775,6 +2795,8 @@ class MainWindow(QMainWindow):
                         "Incomplete Recording Recovered",
                         driver.recovery_warning,
                     )
+            else:
+                self._settings_applied_to_driver = True
 
             self._refresh_device_info_label()
             self._update_controls_state()
@@ -2836,6 +2858,7 @@ class MainWindow(QMainWindow):
         self._unsupported_probe = None
         self._recent_sweep_times.clear()
         self._last_measured_sweep_s = None
+        self._settings_applied_to_driver = False
         self._set_settings_dirty(False)
         self._refresh_device_info_label()
         self._status_conn.setText("Not connected")
@@ -2866,6 +2889,8 @@ class MainWindow(QMainWindow):
                 f"Ultra mode is NOT enabled automatically. Select 'Ultra (0.1-{max_hz / 1e6:.0f} MHz)' in the Mode "
                 f"dropdown if you want to scan above {normal_max_hz / 1e6:.0f} MHz."
             )
+            if self._driver is not None and self._driver.is_connected:
+                self._set_settings_dirty(True)
             return False
         if ultra and stop_hz > max_hz:
             QMessageBox.warning(
@@ -2873,6 +2898,8 @@ class MainWindow(QMainWindow):
                 "Frequency Range Error",
                 f"Stop frequency cannot exceed {max_hz / 1e9:.1f} GHz on {self._active_profile.display_name}.",
             )
+            if self._driver is not None and self._driver.is_connected:
+                self._set_settings_dirty(True)
             return False
         if start_hz < min_hz:
             QMessageBox.warning(
@@ -2880,6 +2907,8 @@ class MainWindow(QMainWindow):
                 "Frequency Range Error",
                 f"Start frequency must be at least {min_hz / 1e3:.0f} kHz.",
             )
+            if self._driver is not None and self._driver.is_connected:
+                self._set_settings_dirty(True)
             return False
         self._sync_hardware_bounds_to_mode()
         driver.configure(
@@ -2896,6 +2925,7 @@ class MainWindow(QMainWindow):
             avoid_ranges_mhz=self._current_avoid_ranges_mhz(),
         )
         self._spectrum_widget.set_frequency_range(start_hz / 1e6, stop_hz / 1e6)
+        self._settings_applied_to_driver = True
         self._set_settings_dirty(False)
         return True
 
@@ -2928,7 +2958,7 @@ class MainWindow(QMainWindow):
     def _on_start_stream_clicked(self) -> None:
         if self._driver is None or not self._driver.is_connected or self._is_segment_testing():
             return
-        if self._settings_dirty and self._current_driver_mode() != "replay":
+        if (self._settings_dirty or not self._settings_applied_to_driver) and self._current_driver_mode() != "replay":
             try:
                 if not self._apply_settings_to_driver(self._driver):
                     return
@@ -2954,6 +2984,11 @@ class MainWindow(QMainWindow):
     def _start_worker(self) -> bool:
         self._prune_retired_workers()
         if self._driver is None or self._is_streaming():
+            return False
+        if self._current_driver_mode() != "replay" and not self._settings_applied_to_driver:
+            self._status_conn.setText(
+                "RF settings were not applied. Fix settings and click Apply before scanning."
+            )
             return False
         if self._retired_workers:
             msg = "A previous scan is still shutting down. Wait for it to finish before starting another scan."
@@ -3089,6 +3124,7 @@ class MainWindow(QMainWindow):
             self._driver.disconnect()
             self._driver = None
         self._device_info = None
+        self._settings_applied_to_driver = False
         self._set_settings_dirty(False)
         self._status_conn.setText(f"Disconnected: {reason}. Reconnect USB and click Connect.")
         self._device_info_label.setText(f"Disconnected: {reason}")
@@ -3270,7 +3306,7 @@ class MainWindow(QMainWindow):
                 self._atten_combo.setCurrentIndex(idx)
             atten_locked = True
 
-        if not self._settings_dirty and not atten_locked:
+        if not self._settings_dirty and self._settings_applied_to_driver and not atten_locked:
             return True
 
         if self._is_streaming() and not self._stop_worker():

@@ -1286,6 +1286,8 @@ def test_compare_reference_apply_offset_adds_to_scan_offset_and_rejects_out_of_r
 def test_connect_with_rejected_settings_stays_connected_marks_pending_and_blocks_scan(
     qapp, tmp_path: Path, monkeypatch
 ) -> None:
+    import time
+
     from PySide6.QtWidgets import QMessageBox
 
     warnings: list[tuple[str, str]] = []
@@ -1316,7 +1318,11 @@ def test_connect_with_rejected_settings_stays_connected_marks_pending_and_blocks
         win._on_apply_settings_clicked()
         assert win._settings_dirty is False
         win._on_start_stream_clicked()
-        assert _wait_until(lambda: len(win._captured_sweeps) >= 1)
+        deadline = time.monotonic() + 5.0
+        while len(win._captured_sweeps) < 1 and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        assert len(win._captured_sweeps) >= 1
         assert win._captured_sweeps[0].settings.start_hz == 450_000_000
         assert win._captured_sweeps[0].settings.stop_hz == 600_000_000
     finally:

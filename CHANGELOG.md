@@ -4,12 +4,17 @@ All notable changes to Pedestal RF are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+Beta release tested on tinySA Ultra+ ZS406 only. Other tinySA models and RF Explorer support are untested.
+
 ### Changed
 - Renamed application from Clean Sweep to **Pedestal RF** ("RF scans you can trust.").
 - Updated bundle identifier to `com.joewilsononline.pedestalrf`, app data folder to `Pedestal RF`, log file to `pedestal-rf.log`, Python package to `pedestal_rf`, CLI command to `pedestal-rf`, and installer/artifact filenames to `Pedestal-RF-*`.
 - Replaced brand artwork with the new Pedestal RF icons and wordmarks (preserving all existing UI color tokens).
 - Updated GitHub repository, issue tracker, and FCC LMS GitHub Pages URLs to `jw7997/pedestal-rf`.
 - Updated exports (Survey Report PDF, PNG snapshot, `.meta.json` sidecars, recorded sessions, and diagnostic zips) to identify `Pedestal RF` while remaining backward-compatible with older `Clean Sweep` files.
+- Added a macOS and Windows `pytest` gate (`QT_QPA_PLATFORM: offscreen`) to `.github/workflows/release.yml` before all build and publish jobs (leaving `.github/workflows/ci.yml` manual only).
 
 ### Added
 - One-time first-launch migration from legacy `Clean Sweep`, `tinySA-RF-Capture`, and `tinySA RF Capture` app data folders (recorded via `legacy_migration_done` in `settings.json` and logged to `pedestal-rf.log`).
@@ -23,6 +28,13 @@ All notable changes to Pedestal RF are documented in this file.
 - Used sweep capture timestamps in local time for Survey Report PDFs, PNG snapshots, WSM CSV headers, `.meta.json` sidecars, and default filenames, labeling export time separately.
 - Loaded valid presets individually when `presets.json` contains damaged entries (including `TypeError` cases), created a timestamped backup before overwriting damaged or unreadable files, showed a warning banner with skipped count and backup path, and wrote preset saves atomically.
 - Snapped fine-step WWB resampling to the nearest 25 kHz grid point instead of flooring to the lower edge, eliminating downward peak bias while keeping peak-hold, even 25 kHz spacing, ascending order, and bounds inside the scanned range.
+- Aligned preview segment joins, segment count, and sweep-time estimate with the connected driver plan by removing TV-channel placement arguments from the preview planner, and updated the README wording.
+- Evaluated RF overload and flat-top saturation checks strictly on pre-offset levels at the analyzer input (subtracting each sweep's own `cable_offset_db` when `raw_peak_dbm` is missing) so positive offsets do not trigger false warnings and negative offsets do not hide real overloads.
+- Changed Reference Comparison's Apply Offset action to add the suggested delta to the compared scan's offset, display the resulting offset on the button, and refuse to apply/clamp values outside the allowed offset range.
+- Tracked whether RF settings were actually applied to the connected driver; rejected settings on Connect keep the connection open with a clear not-applied message, mark settings pending, and block scanning until valid settings are applied.
+- Warned before export when older sweeps exceeded the 2,000-sweep in-memory limit (noting the recording file when present), and recorded truncation details in the Survey Report PDF and `.meta.json` sidecars.
+- Preserved the captured session's preset for checks, labels, detected-TV overlays, and exports when loading or saving another preset until a new scan starts or data is cleared.
+- Imported `DeviceError` in `devices/tinysa.py` so cancelling a CAL output check raises a clean cancellation error while turning CAL output off and restoring previous settings.
 
 ## [0.2.0] - 2026-12-19
 

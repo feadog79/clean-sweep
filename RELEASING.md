@@ -8,10 +8,10 @@ Tracking issue for activating the live FCC LMS dataset: https://github.com/jw799
 2. **Enable GitHub Pages** under **Settings > Pages > Build and deployment > Source: GitHub Actions**.
 3. **Run `update-lms-tv` once manually** from the **Actions** tab and confirm `https://jw7997.github.io/pedestal-rf/tv_stations.json.gz` downloads cleanly.
 4. **Verify inside Pedestal RF**: open the app, run a ZIP lookup in the **Overlays** popover, and confirm the status box shows `Source: FCC LMS, <YYYY-MM-DD>`.
-5. **Confirm version and changelog**: verify `project.version` in `pyproject.toml` matches the top section heading in `CHANGELOG.md`.
+5. **Confirm version and changelog**: verify `project.version` in `pyproject.toml` matches the newest numbered section heading in `CHANGELOG.md` (below `## [Unreleased]`).
 6. **Tag and push**:
    ```bash
-   git tag v0.2.0
+   git tag v0.3.0
    git push origin main --tags
    ```
    The release workflow validates that the tag matches `pyproject.toml`, checks that the live LMS dataset on GitHub Pages is valid and under 14 days old, builds Windows and macOS artifacts, computes `SHA256SUMS.txt`, and publishes the prerelease with notes extracted from `CHANGELOG.md`.

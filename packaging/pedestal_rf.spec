@@ -11,7 +11,7 @@ import tomllib
 
 REPO_ROOT = Path(SPECPATH).resolve().parent
 PYPROJECT = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-APP_VERSION = str(PYPROJECT.get("project", {}).get("version", "0.2.0"))
+APP_VERSION = str(PYPROJECT.get("project", {}).get("version", "0.3.0"))
 
 datas = [
     (str(REPO_ROOT / "LICENSE"), "."),

@@ -1,6 +1,6 @@
 [project]
 name = "pedestal-rf"
-version = "0.2.0"
+version = "0.3.0"
 description = "Pedestal RF: RF scans you can trust. Real-time RF spectrum capture, verification, and coordination export for tinySA and RF Explorer analyzers"
 readme = "README.md"
 requires-python = ">=3.12"

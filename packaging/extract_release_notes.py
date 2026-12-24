@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Verify release tag matches pyproject.toml and extract CHANGELOG release notes."
     )
-    parser.add_argument("--tag", required=True, help="Git tag name (e.g. v0.2.0)")
+    parser.add_argument("--tag", required=True, help="Git tag name (e.g. v0.3.0)")
     parser.add_argument("--pyproject", type=Path, default=Path("pyproject.toml"))
     parser.add_argument("--changelog", type=Path, default=Path("CHANGELOG.md"))
     parser.add_argument("--out", type=Path, default=None, help="Optional output markdown file")

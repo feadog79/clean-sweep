@@ -33,7 +33,7 @@ def _resolve_version() -> str:
                 return ver
         except _metadata.PackageNotFoundError:
             continue
-    return "0.2.0"
+    return "0.3.0"
 
 
 __version__ = _resolve_version()

@@ -1106,3 +1106,95 @@ def test_record_applies_pending_settings_resets_session_and_rejects_invalid(
             win._on_disconnect_clicked()
         win.close()
         qapp.processEvents()
+
+
+def test_preview_join_plan_matches_driver_before_and_after_scan(qapp, tmp_path: Path) -> None:
+    from pathlib import Path as _Path
+
+    from pedestal_rf.devices.segmented import plan_segments, planned_join_ranges_mhz
+    from pedestal_rf.overlays.bands import US_TBAND_METROS, TBandMatch
+    from pedestal_rf.overlays.fcc_tv import LocalRfLookupResult, ZipLocation
+
+    def _assert_joins_close(actual: list[tuple[float, float]], expected: list[tuple[float, float]]) -> None:
+        assert len(actual) == len(expected), f"join count mismatch: {actual} vs {expected}"
+        for (a_lo, a_hi), (e_lo, e_hi) in zip(actual, expected, strict=True):
+            assert abs(a_lo - e_lo) <= 1e-3, f"join start mismatch: {actual} vs {expected}"
+            assert abs(a_hi - e_hi) <= 1e-3, f"join stop mismatch: {actual} vs {expected}"
+
+    win = MainWindow(preset_store=PresetStore(tmp_path / "presets.json"))
+    try:
+        win._driver_combo.setCurrentIndex(win._driver_combo.findData("simulated"))
+        win._on_connect_clicked()
+        assert win._driver is not None and win._driver.is_connected
+
+        presets_by_name = {p.name: p for p in win._preset_store.all_presets()}
+        cases = [
+            ("UHF Mic Coordination (fast)", None),
+            ("UHF Mic Coordination (quality)", None),
+            ("Two-Way Radio (UHF)", None),
+            ("custom_470_700", (470.0, 700.0, 2301)),
+            ("UHF Mic Coordination (fast)", "with_tband"),
+        ]
+
+        for name, extra in cases:
+            if name == "custom_470_700":
+                assert isinstance(extra, tuple)
+                start_mhz, stop_mhz, pts = extra
+                win._apply_preset(presets_by_name["UHF Mic Coordination (fast)"])
+                win._start_mhz_spin.setValue(start_mhz)
+                win._stop_mhz_spin.setValue(stop_mhz)
+                win._points_spin.setValue(pts)
+            else:
+                win._apply_preset(presets_by_name[name])
+
+            if extra == "with_tband":
+                nyc = US_TBAND_METROS[0]
+                loc = ZipLocation(zip_code="10001", place_name="New York", state="NY", latitude=40.75, longitude=-73.99)
+                tband_result = LocalRfLookupResult(
+                    location=loc,
+                    radius_miles=50.0,
+                    stations=(),
+                    tband_matches=(TBandMatch(metro=nyc, distance_miles=1.0),),
+                    fetched_at_utc="2026-12-24T00:00:00+00:00",
+                    from_cache=True,
+                )
+                win.apply_overlay_result(tband_result)
+
+            win._update_rbw_and_step_display()
+            assert win._apply_settings_to_driver(win._driver) is True
+            s = win._driver._settings
+            driver_segs = plan_segments(
+                s.start_hz,
+                s.stop_hz,
+                s.points,
+                max_points_per_segment=s.segment_size,
+                overlap_hz=s.overlap_mhz * 1e6,
+                avoid_ranges_mhz=s.avoid_ranges_mhz,
+            )
+            driver_joins = planned_join_ranges_mhz(driver_segs)
+
+            # Before scan
+            assert win._last_planned_seg_count == len(driver_segs), f"{name}/{extra}: pre-scan seg count"
+            _assert_joins_close(win._last_planned_joins, driver_joins)
+
+            # Generate real sweep and feed it in (populates _last_trace_by_preset with TV pedestals)
+            sweep = win._driver.generate_sweep()
+            win._on_sweep_received(sweep)
+            sweep_joins = [(b.overlap_start_mhz, b.overlap_stop_mhz) for b in sweep.overlap_boundaries]
+
+            assert win._last_planned_seg_count == sweep.segment_count, f"{name}/{extra}: sweep seg count"
+            _assert_joins_close(win._last_planned_joins, sweep_joins)
+
+            # After scan, recompute preview and ensure it still matches driver plan
+            win._update_rbw_and_step_display()
+            assert win._last_planned_seg_count == sweep.segment_count, f"{name}/{extra}: post-scan seg count"
+            _assert_joins_close(win._last_planned_joins, sweep_joins)
+    finally:
+        win._stop_worker()
+        if win._driver is not None and win._driver.is_connected:
+            win._on_disconnect_clicked()
+        win.close()
+        qapp.processEvents()
+
+    readme_text = (_Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "placing joins inside occupied TV channels" not in readme_text

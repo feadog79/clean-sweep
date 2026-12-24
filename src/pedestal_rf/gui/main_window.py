@@ -2152,7 +2152,6 @@ class MainWindow(QMainWindow):
         rbw_text = f"{float(rbw):g} kHz" if rbw is not None else "--"
 
         avoid_ranges = self._current_avoid_ranges_mhz()
-        tv_channels, occupied_tv = self._current_tv_join_preferences()
         segments = plan_segments(
             start_hz,
             stop_hz,
@@ -2160,8 +2159,6 @@ class MainWindow(QMainWindow):
             max_points_per_segment=seg_size,
             overlap_hz=2_000_000.0,
             avoid_ranges_mhz=avoid_ranges,
-            tv_channels_mhz=tv_channels,
-            occupied_tv_channels_mhz=occupied_tv,
         )
         seg_count = len(segments)
         joins = planned_join_ranges_mhz(segments)

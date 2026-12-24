@@ -13,7 +13,7 @@ Pedestal RF is a desktop RF spectrum capture and verification app for **macOS** 
 ## Key Features
 
 - **Real-time spectrum and waterfall**: Smooth PyQtGraph display with toggleable **Live**, **Max Hold**, and **Average** traces, an Inferno perceptual waterfall, auto-fit scaling, and a fixed-width cursor readout that identifies overlapping bands and TV channels.
-- **Segmented high-resolution scanning**: Splits wide spans into overlapping segments with locked RBW, attenuation, and LNA settings, placing joins inside occupied TV channels when possible. Automatically checks segment overlap across multiple passes so systematic seam offsets are caught before export.
+- **Segmented high-resolution scanning**: Splits wide spans into overlapping segments with locked RBW, attenuation, and LNA settings, steering joins away from busy cellular and Public Safety T-Band blocks toward quieter bands when possible. Automatically checks segment overlap across multiple passes so systematic seam offsets are caught before export.
 - **Local TV and Public Safety T-Band overlays**:
   - Offline **TV channels detected in this scan** overlay highlights occupied 6 MHz TV channels straight from Max Hold with no internet required.
   - Weekly **FCC LMS** dataset lookup (`tv_stations.json.gz`) plus live FCC TV Query fallback shows full-power, Class A, LPTV, translator, and silent (`LICSL`) stations by ZIP code and radius. Silent stations are dimmed and tagged so empty channels are never confusing.

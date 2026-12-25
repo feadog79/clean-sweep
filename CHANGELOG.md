@@ -14,7 +14,7 @@ Beta release tested on tinySA Ultra+ ZS406 only. Other tinySA models and RF Expl
 - Replaced brand artwork with the new Pedestal RF icons and wordmarks (preserving all existing UI color tokens).
 - Updated GitHub repository, issue tracker, and FCC LMS GitHub Pages URLs to `jw7997/pedestal-rf`.
 - Updated exports (Survey Report PDF, PNG snapshot, `.meta.json` sidecars, recorded sessions, and diagnostic zips) to identify `Pedestal RF` while remaining backward-compatible with older `Clean Sweep` files.
-- Added a macOS and Windows `pytest` gate (`QT_QPA_PLATFORM: offscreen`) to `.github/workflows/release.yml` before all build and publish jobs (leaving `.github/workflows/ci.yml` manual only).
+- Gated `.github/workflows/release.yml` on Windows `pytest` (`QT_QPA_PLATFORM: offscreen`) before all build and publish jobs; macOS tests are run locally before tagging, a missing macOS runner no longer blocks publishing, and `.github/workflows/ci.yml` remains manual only.
 
 ### Added
 - One-time first-launch migration from legacy `Clean Sweep`, `tinySA-RF-Capture`, and `tinySA RF Capture` app data folders (recorded via `legacy_migration_done` in `settings.json` and logged to `pedestal-rf.log`).

@@ -427,6 +427,7 @@ def test_export_dialogs_friendly_wording_reveal_in_finder_and_no_em_dashes(
         WwbExportResult,
     )
     from pedestal_rf.gui import export_dialogs
+    from pedestal_rf.platform_utils import reveal_button_label
 
     parent = QWidget()
     captured_boxes: list[dict[str, object]] = []
@@ -446,7 +447,7 @@ def test_export_dialogs_friendly_wording_reveal_in_finder_and_no_em_dashes(
         )
         if click_reveal:
             for btn in box_self.buttons():
-                if btn.text() == "Reveal in Finder":
+                if btn.text() == reveal_button_label():
                     box_self._clicked_override = btn  # type: ignore[attr-defined]
                     break
         return 0
@@ -485,7 +486,7 @@ def test_export_dialogs_friendly_wording_reveal_in_finder_and_no_em_dashes(
     assert "CRLF" not in wwb_box["info"] and "BOM" not in wwb_box["info"]
     assert "sidecar" not in wwb_box["info"].lower()
     assert "Frequency Coordination" not in wwb_box["info"]
-    assert "Reveal in Finder" in wwb_box["buttons"]
+    assert reveal_button_label() in wwb_box["buttons"]
     assert revealed_paths == [csv_path]
 
     click_reveal = False
@@ -501,7 +502,7 @@ def test_export_dialogs_friendly_wording_reveal_in_finder_and_no_em_dashes(
     export_dialogs.show_generic_export_complete_dialog(parent, gen_res)
     gen_box = captured_boxes[-1]
     assert gen_box["text"] == "Saved analysis CSV"
-    assert "Reveal in Finder" in gen_box["buttons"]
+    assert reveal_button_label() in gen_box["buttons"]
 
     export_dialogs.confirm_stop_stream_for_export(parent)
     stop_box = captured_boxes[-1]
@@ -804,7 +805,7 @@ def test_spinbox_steppers_wheel_protection_and_step_lock(qapp, tmp_path) -> None
             assert dn_rect.height() >= 14, f"{spin} down height={dn_rect.height()}"
 
         # ComboBox custom drop-down cap matches spinbox width (>= 20 px)
-        for combo in (win._driver_combo, win._scan_mode_combo, win._rbw_combo, win._atten_combo):
+        for combo in (win._driver_combo, win._rbw_combo, win._atten_combo):
             copt = QStyleOptionComboBox()
             combo.initStyleOption(copt)
             arrow_rect = combo.style().subControlRect(

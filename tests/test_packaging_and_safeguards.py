@@ -373,7 +373,7 @@ def test_new_exports_say_pedestal_rf_and_legacy_clean_sweep_files_replay(tmp_pat
 
 
 
-def test_release_workflow_runs_tests_on_macos_and_windows_before_builds_and_publish() -> None:
+def test_release_workflow_runs_windows_tests_before_builds_and_publish() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     release_yml = (repo_root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     ci_yml = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -383,7 +383,7 @@ def test_release_workflow_runs_tests_on_macos_and_windows_before_builds_and_publ
     assert "\n  push:" not in ci_yml
     assert "\n  pull_request:" not in ci_yml
 
-    # release.yml runs pytest on macOS and Windows with QT_QPA_PLATFORM: offscreen
+    # release.yml runs Windows pytest with QT_QPA_PLATFORM: offscreen
     assert "\n  test:" in release_yml
     assert "macos-15" in release_yml
     assert "windows-latest" in release_yml
